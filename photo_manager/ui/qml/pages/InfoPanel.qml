@@ -494,7 +494,9 @@ Rectangle {
                 PMButton {
                     objectName: "flagPickBtn"
                     tooltip: I18n.tr("给当前照片打「精选」旗标（快捷键 P）")
-                    text: currentFlag === "pick" ? I18n.tr("精选 √") : I18n.tr("精选")
+                    /* 0.7.8b：文字拼「√」改 checkSuffix（Canvas 手绘对勾） */
+                    text: I18n.tr("精选")
+                    checkSuffix: currentFlag === "pick"
                     implicitWidth: Math.max(72, implicitContentWidth + leftPadding + rightPadding)
                     height: 24
                     onClicked: root.setFlag(currentFlag === "pick" ? "" : "pick")

@@ -43,7 +43,7 @@ Popup {
         { kind: "faces", label: "◎3", desc: I18n.tr("已识别到 N 张人脸（数字为人脸数）") },
         { kind: "text", label: I18n.tr("文"), desc: I18n.tr("照片内识别到文字（OCR），可用 text: 语法搜索") },
         { kind: "warn", label: "!", desc: I18n.tr("文件数据不完整（可能传输中断/损坏），预览为相机内嵌图") },
-        { kind: "pick", label: "√", desc: I18n.tr("「精选」旗标（P 键或右键设置）") },
+        { kind: "pick", label: "", desc: I18n.tr("「精选」旗标（P 键或右键设置）") },
         { kind: "reject", label: "×", desc: I18n.tr("「排除」旗标（X 键或右键设置；筛选候选）") },
         { kind: "rating", label: "★★★", desc: I18n.tr("星级评分（1~5 星，左下角金星）") },
         { kind: "stack", label: "▦4", desc: I18n.tr("照片堆叠（相似连拍归并为一组，数字为成员数）") },

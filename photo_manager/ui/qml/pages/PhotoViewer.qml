@@ -40,6 +40,8 @@ Window {
 
     property real _scale: 1.0
     property real _baseScale: 1.0
+    /* 0.7.8b：显示层旋转（0/90/180/270，仅显示不改原图），换图自动复位 */
+    property int _rot: 0
     /* 0.6.21：首次打开时图片区尚未布局（尺寸 0），适配被迫提前返回后
        没有任何回调再触发 → 停在 1:1（真机反馈）。此标记表示「有待补
        适配」，图片区尺寸变化时统一补上 */
@@ -115,6 +117,7 @@ Window {
         /* 0.5.38：只显示一个名字（此前 title 与文件名拼在一起重复显示） */
         titleText.text = title || url.split("/").pop() || ""
         _scale = 1.0
+        _rot = 0
         image.x = 0
         image.y = 0
         _center()
@@ -159,6 +162,7 @@ Window {
             /* 0.5.38：只显示文件名一次（此前 name 与 URL 文件名重复拼接） */
             titleText.text = d.name || ""
             _scale = 1.0
+            _rot = 0
             image.x = 0
             image.y = 0
             _fitWindow()
@@ -398,7 +402,10 @@ Window {
                 smooth: true
                 clip: false
                 visible: status === Image.Ready
-                transformOrigin: Item.TopLeft
+                /* 0.7.8b：旋转按钮驱动；Center 原点使 90/180/270 下视觉包围盒
+                   中心不变，_center() 的居中算式对任意角度都成立 */
+                rotation: root._rot
+                transformOrigin: Item.Center
                 onSourceSizeChanged: {
                     /* 0.5.38：载入完成即按窗口适配并居中（此前 _fitScale 上限
                        1.0 且居中用窗口坐标，点胶片条换图后错位/被胶片条遮挡） */
@@ -419,7 +426,8 @@ Window {
                 color: "white"
             }
 
-            /* 人脸框叠加层：跟随 image 位置与尺寸，归一化坐标换算 */
+            /* 人脸框叠加层：跟随 image 位置与尺寸，归一化坐标换算。
+               0.7.8b：与 image 同角度同原点旋转，框随照片一起转 */
             Item {
                 id: faceLayer
                 objectName: "faceLayer"
@@ -427,6 +435,8 @@ Window {
                 y: image.y
                 width: image.width
                 height: image.height
+                rotation: root._rot
+                transformOrigin: Item.Center
                 visible: root._showFaces && image.visible && root._faces.length > 0
                 Repeater {
                     model: root._faces
@@ -567,7 +577,9 @@ Window {
 
             PMButton {
                 objectName: "viewerFilmBtn"
-                text: root.filmVisible ? I18n.tr("▤ 胶片条 √") : I18n.tr("▤ 胶片条")
+                /* 0.7.8b：文字拼「√」改 checkSuffix（Canvas 手绘对勾） */
+                text: I18n.tr("▤ 胶片条")
+                checkSuffix: root.filmVisible
                 width: 92
                 height: 28
                 tooltip: I18n.tr("开关底部缩略图胶片条，点击缩略图可快速跳到那张照片")
@@ -606,6 +618,14 @@ Window {
                 height: 28
                 tooltip: I18n.tr("以中心为基准缩小（也可用滚轮向下）")
                 onClicked: root._zoomCenter(0.8)
+            }
+            PMButton {
+                objectName: "viewerRotate"
+                text: I18n.tr("旋转 ⟳")
+                width: 80
+                height: 28
+                tooltip: I18n.tr("将照片顺时针旋转 90 度显示（仅显示方向，不修改原图文件）；连续点击每次再加 90 度，换图自动复位")
+                onClicked: root.rotate90()
             }
             PMButton {
                 objectName: "viewerFit"
@@ -647,7 +667,9 @@ Window {
             /* 0.5.39：旗标按钮组常显（此前只有快捷键）；排除需确认 */
             PMButton {
                 objectName: "viewerPickBtn"
-                text: I18n.tr("精选 √")
+                /* 0.7.8b：文字拼「√」改 checkSuffix（Canvas 手绘对勾） */
+                text: I18n.tr("精选")
+                checkSuffix: root._curFlag === "pick"
                 width: 76
                 height: 28
                 tooltip: I18n.tr("给当前照片打「精选」旗标，表示选片保留（快捷键 P）")
@@ -676,6 +698,8 @@ Window {
         _slideshow = false
         if (slideBtn) slideBtn.text = I18n.tr("幻灯片 ▶")
         slideTimer.stop()
+        /* 0.7.8b：旋转仅对本次预览生效——关窗即复位（且从不写回图片文件） */
+        _rot = 0
     }
 
     function _fitScale() {
@@ -703,11 +727,20 @@ Window {
         root._needFit = false
         _imgW = image.sourceSize.width
         _imgH = image.sourceSize.height
+        /* 0.7.8b：旋转 90/270 时视觉宽高互换，按视觉尺寸适配 */
+        var visW = (root._rot % 180 !== 0) ? _imgH : _imgW
+        var visH = (root._rot % 180 !== 0) ? _imgW : _imgH
         /* 0.5.38：以图片区（imgArea）为基准适配并居中——此前用整个窗口坐标
            计算，图片垂直方向偏下，底部被胶片条遮挡、看起来不居中 */
-        _baseScale = Math.min(availW / _imgW, availH / _imgH)
+        _baseScale = Math.min(availW / visW, availH / visH)
         _scale = _baseScale
         _center()
+    }
+
+    /* 0.7.8b：顺时针旋转 90 度（仅显示层，不改原图文件），转后重新适配 */
+    function rotate90() {
+        _rot = (_rot + 90) % 360
+        _fitWindow()
     }
 
     function _center() {
@@ -727,6 +760,9 @@ Window {
     }
 
     function _zoomAt(px, py, factor) {
+        /* 0.7.8b：旋转状态下以中心为基准缩放（光标锚点换算对旋转不成立，
+           且旋转时用户通常已聚焦画面中心，行为可预期） */
+        if (root._rot !== 0) { root._zoomCenter(factor); return }
         var newScale = Math.max(0.05, Math.min(10.0, _scale * factor))
         if (Math.abs(newScale - _scale) < 0.001) return
         var oldScale = _scale

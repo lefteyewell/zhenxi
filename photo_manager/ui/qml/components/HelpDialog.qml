@@ -164,7 +164,7 @@ Popup {
               I18n.tr("· <b>自动分析</b>：按 事件聚类 → 重复检测 → 人脸识别 → 文字识别 依次运行，可随时“停止”中断（已完成阶段保留），再继续；<br/>") +
               I18n.tr("· <b>后台任务不挡操作</b>：分析运行期间可正常浏览、筛选、评级；进度弹窗点「隐藏」仅收起提示，<b>不会中断任务</b>（状态栏仍显示进度）；")
               + I18n.tr("需要互斥的操作（再次分析/备份/导出/移出等）会提示“有任务正在运行，请稍候”并排队；<br/>") +
-              I18n.tr("· <b>任务队列</b>：进度弹窗列出本次待运行的全部阶段（√已完成 / ▶进行中 / ·待办），一眼看清共几项、当前第几项；<br/>") +
+              I18n.tr("· <b>任务队列</b>：进度弹窗列出本次待运行的全部阶段（打勾项已完成 / ▶进行中 / ·待办），一眼看清共几项、当前第几项；<br/>") +
               I18n.tr("· <b>人脸识别</b>：为未处理的照片检测人脸并提取特征；<b>文字识别（OCR）</b>：识别照片中的文字；<br/>") +
               I18n.tr("· <b>感知哈希</b>：计算照片指纹，供“重复”视图查找相似照片；<b>事件聚类</b>：按拍摄时间重新归并事件；<br/>") +
               I18n.tr("· <b>人脸聚类</b>：把同一人的多张脸归并为一位“人物”；<b>批量打标签</b>：按路径/文件名关键词统一加标签；<br/>") +
@@ -248,10 +248,48 @@ Popup {
               I18n.tr("库记录的宽高、搜索、导出仍基于原图数据，不受影响。<br/>") +
               I18n.tr("· <b>极冷门格式依赖 ImageMagick</b>：PhotoCD/FLIF/BPG/JBIG 等需系统装有 ImageMagick 才能识别（FITS 已由内置解析器直接支持，HDR/EXR 多数环境可原生解码），") +
               I18n.tr("未装时这些文件会被跳过。<br/>")
+        },
+        { t: I18n.tr("十六、运行环境与空间需求"), h:
+              /* 0.7.9：硬件/空间要求与便携性说明 */
+              I18n.tr("<b>十六、运行环境与空间需求</b><br/>") +
+              I18n.tr("· <b>硬件要求</b>：普通多核 CPU、8GB 以上内存即可流畅使用；语义搜索、人脸识别等离线 AI 功能由随包模型在本机完成，<b>无需显卡、无需联网</b>（有独立显卡时部分分析更快，但没有也完全可用）。<br/>") +
+              I18n.tr("· <b>安装方式与系统盘</b>：绿色解压即用，无安装器，解压到哪个盘完全自选；不往系统目录写入任何文件（配置存注册表仅几 KB），<b>系统盘占用几乎为零</b>。<br/>") +
+              I18n.tr("· <b>程序本体大小</b>：Windows 版解压后约 1.7GB，麒麟版约 1.6GB——其中离线模型约 790MB（语义搜索 Chinese-CLIP 约 727MB、人脸识别约 38MB、离线地名库 24MB），其余为运行时组件。<br/>") +
+              I18n.tr("· <b>数据增长（程序所在盘）</b>：照片原图<b>不会被复制</b>，始终留在原位置；程序目录的 data/ 只存衍生品——缩略图、人脸小头像、库数据库，按照片<b>数量</b>线性增长、与照片文件大小无关，每张约 50~100KB（一万张约 0.5~1GB，十万张约 5~10GB）。建议程序所在盘预留 3GB 起、大库酌情加大。<br/>") +
+              I18n.tr("· <b>备份占用</b>：每次正常退出会自动备份照片库数据库到 data/backups/，只保留最近 N 份（默认 3，见 设置 → 库与备份），更旧的自动删除。每份约为整个库数据库的大小，即备份最多占用库数据库 × N；库很大时可调小份数，或用菜单「备份到…」存到其他盘。<br/>") +
+              I18n.tr("· <b>搬到新位置</b>：磁盘空间不足时，完全退出软件后把整个程序文件夹复制/移动到新位置即可，data/（库、缩略图、备份）随目录一起走；只要照片本身不挪动，库内记录的绝对路径继续有效，首次启动一切照旧，<b>无需重新扫描</b>。搬完建议删除或改名旧目录（避免两份混淆），并把快捷方式指向新位置。")
         }
     ]
 
     property int secIdx: 0
+
+    /* 视觉优化（显示层拆分，字符串本体不动、I18n 仍按完整串查表）：
+       1) 去掉每章首个 <b>…</b> 标题行；2) 正文条目的「·」转为 1、2、3 序号。 */
+    readonly property string _secRaw: sections[secIdx].h
+    readonly property string secBody: {
+        var m = _secRaw.match(/^<b>[\s\S]*?<\/b>(?:<br\s*\/?>\s*)+/)
+        var body = m ? _secRaw.substring(m[0].length) : _secRaw
+        var parts = body.split(/<br\s*\/?>/i)
+        var no = 0
+        var out = []
+        for (var i = 0; i < parts.length; i++) {
+            var t = parts[i]
+            var lead = t.replace(/^[\s&#160;]+/, "")
+            if (lead.charAt(0) === "·") {
+                no++
+                t = t.replace("·", "<b>" + no + "、</b>")
+            } else if (/^\s*\d+[\.、]/.test(t)) {
+                /* 行首自带编号的行（如首章 1. 2. 3.）同样加粗序号 */
+                t = t.replace(/^(\s*)(\d+[\.、])/, "$1<b>$2</b>")
+            }
+            /* 显示层段间距：非空条目包成带 6px 上边距的段落（内容串不动，仅视觉） */
+            if (t.replace(/[\s&#160;]+/g, "").length > 0)
+                out.push('<p style="margin-top:6px;margin-bottom:0px">' + t + '</p>')
+            else
+                out.push(t)
+        }
+        return out.join("")
+    }
 
     contentItem: ColumnLayout {
         spacing: 0
@@ -265,6 +303,24 @@ Popup {
 
             PopupDragHandle { target: root; Layout.fillWidth: true; Layout.preferredHeight: 52 }
 
+            /* 应用徽标：主色圆底 + 「?」 */
+            Rectangle {
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                radius: 17
+                color: Qt.alpha(Theme.primary, 0.14)
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "?"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 17
+                    font.weight: Font.DemiBold
+                    color: Theme.primary
+                }
+            }
+
+            Item { Layout.preferredWidth: Theme.spacingSmall }
             Column {
                 spacing: 2
                 Text {
@@ -320,27 +376,40 @@ Popup {
 
                     delegate: Item {
                         width: tocList.width
-                        height: 34
+                        height: 38
 
+                        /* 选中浅主色底 / 悬停底 */
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: 3
                             radius: Theme.radiusSmall
                             color: tocList.currentIndex === index
-                                   ? Theme.primary
+                                   ? Qt.alpha(Theme.primary, 0.14)
                                    : (rowMa.containsMouse ? Theme.hover : "transparent")
+                        }
+
+                        /* 选中态左侧主色竖条 */
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 18
+                            radius: 1.5
+                            color: Theme.primary
+                            visible: tocList.currentIndex === index
                         }
 
                         Text {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: 16
                             anchors.rightMargin: 6
                             verticalAlignment: Text.AlignVCenter
                             text: modelData.t
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.weight: tocList.currentIndex === index ? Font.DemiBold : Font.Normal
-                            color: tocList.currentIndex === index ? "#FFFFFF" : Theme.text
+                            color: tocList.currentIndex === index ? Theme.primary : Theme.text
                             elide: Text.ElideRight
                         }
 
@@ -365,27 +434,49 @@ Popup {
                 }
             }
 
-            /* 右：当前章节正文 */
-            Flickable {
-                id: bodyFlick
+            /* 右：当前章节正文（圆角卡片，纯正文；「·」条目显示层转序号，不含章标题/分隔线） */
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                contentHeight: bodyText.height + 40
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
 
-                Text {
-                    id: bodyText
-                    width: root.width - 176 - Theme.spacingLarge * 2
-                    x: Theme.spacingLarge
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                    color: Theme.text
-                    lineHeight: 1.8
-                    wrapMode: Text.Wrap
-                    textFormat: Text.RichText
-                    text: root.sections[root.secIdx].h
+                Flickable {
+                    id: bodyFlick
+                    anchors.fill: parent
+                    anchors.margins: Theme.spacingMedium
+                    anchors.rightMargin: Theme.spacingTiny
+                    clip: true
+                    contentHeight: bodyCard.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
+
+                    Rectangle {
+                        id: bodyCard
+                        width: bodyFlick.width
+                        height: bodyColumn.implicitHeight + 44
+                        radius: Theme.radiusMedium
+                        color: Theme.dark ? Qt.lighter(Theme.surface, 1.06) : Theme.surface
+                        border.color: Theme.divider
+                        border.width: 1
+
+                        Column {
+                            id: bodyColumn
+                            x: 24
+                            y: 20
+                            width: parent.width - 48
+                            spacing: 14
+
+                            Text {
+                                width: parent.width
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                color: Theme.text
+                                lineHeight: 1.75
+                                wrapMode: Text.Wrap
+                                textFormat: Text.RichText
+                                text: root.secBody
+                            }
+                        }
+                    }
                 }
             }
         }

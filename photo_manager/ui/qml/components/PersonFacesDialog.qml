@@ -249,12 +249,11 @@ Dialog {
                                 color: Theme.primary
                                 border.width: 2
                                 border.color: "white"
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "√"
-                                    font.pixelSize: 11
-                                    font.weight: Font.Bold
-                                    color: "white"
+                                /* 0.7.8b：√ 字符改 Canvas 手绘对勾（同 0.6.23 口径） */
+                                CheckMark {
+                                    anchors.fill: parent
+                                    anchors.margins: 4
+                                    strokeWidth: 2
                                 }
                             }
                         }

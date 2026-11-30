@@ -169,6 +169,15 @@ class LibraryBridge(QObject):
                                                type=int))
         except (TypeError, ValueError):
             self._parallel_custom = 4
+        # 0.7.9：备份保留份数（data/backups/ 内 library_*.db 轮换上限，默认 3）。
+        # 退出自动备份/手动「立即备份」/恢复前备份/初始化备份都按此轮换；
+        # 进程内单一真值 + QSettings 持久化（同上，避免跨实例缓存不一致）。
+        try:
+            self._backup_keep = max(1, int(_QS("PhotoManager", "PhotoManager")
+                                          .value("backup/keepCount", 3,
+                                                 type=int)))
+        except (TypeError, ValueError):
+            self._backup_keep = 3
         self.search = PhotoSearch(self.db)
         self._busy = 0
         self._busy_lock = threading.Lock()
@@ -3577,7 +3586,7 @@ class LibraryBridge(QObject):
         try:
             from photo_manager.core.backup import backup_db
 
-            target = backup_db(self.db)
+            target = backup_db(self.db, keep=self._backup_keep)
             out["backup"] = str(target)
         except Exception as e:
             out["error"] = _tr("备份失败：{p1}: {p2}").format(p1=type(e).__name__, p2=e)
@@ -4277,10 +4286,29 @@ class LibraryBridge(QObject):
 
         from photo_manager.core.duplicates import DuplicateScanner
 
-        return json.dumps(
-            DuplicateScanner(self.db).find_duplicates(dist=dist),
-            ensure_ascii=False,
-        )
+        data = DuplicateScanner(self.db).find_duplicates(dist=dist)
+        # 0.7.8b：核心层返回的 thumb 是数据库相对路径（thumbs/…），QML Image
+        # 直接加载必失败（重复页缩略图全空白）——与其它列表一致过 _thumb_url
+        # 转 file:/// URL（QUrl 负责中文/空格等编码）
+        for g in data:
+            for m in g.get("members", []):
+                m["thumb"] = self._thumb_url(m.get("thumb"))
+        return json.dumps(data, ensure_ascii=False)
+
+    # ---------- 0.7.9 备份保留份数（设置 → 库与备份） ----------
+
+    @Slot(result=int)
+    def backupKeepCount(self) -> int:
+        """备份保留份数（data/backups/ 内 library_*.db 轮换上限，默认 3）。"""
+        return int(getattr(self, "_backup_keep", 3))
+
+    @Slot(int)
+    def setBackupKeepCount(self, n: int) -> None:
+        self._backup_keep = max(1, min(int(n), 50))
+        from PySide6.QtCore import QSettings
+
+        QSettings("PhotoManager", "PhotoManager").setValue(
+            "backup/keepCount", self._backup_keep)
 
     @Slot(result=str)
     def backupNow(self) -> str:
@@ -4294,7 +4322,7 @@ class LibraryBridge(QObject):
         self.message.emit(_tr("正在备份数据库…"))
         def worker():
             try:
-                target = backup_db(self.db)
+                target = backup_db(self.db, keep=self._backup_keep)
                 self._finish(_tr("数据库已备份 → {p1}").format(p1=target))
             except Exception as e:
                 log.exception("备份失败")
@@ -4331,11 +4359,11 @@ class LibraryBridge(QObject):
 
     @Slot(result=str)
     def backupOnExit(self) -> str:
-        """退出时自动备份（同步执行，保留最近 10 份）。"""
+        """退出时自动备份（同步执行，保留份数可设置，默认 3）。"""
         from photo_manager.core.backup import backup_db
 
         try:
-            target = backup_db(self.db, None, keep=10)
+            target = backup_db(self.db, None, keep=self._backup_keep)
             return str(target)
         except Exception as e:
             log.exception("退出备份失败")
@@ -5699,7 +5727,8 @@ class LibraryBridge(QObject):
         def worker():
             try:
                 self.db.close()
-                backup_db(self.db, Path(self.db.path).parent / "backups")
+                backup_db(self.db, Path(self.db.path).parent / "backups",
+                          keep=self._backup_keep)
                 restore_db(self.db.path, backup_file)
                 self.db = Database(self.db.path).connect()
                 self.search = PhotoSearch(self.db)

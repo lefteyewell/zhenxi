@@ -1567,7 +1567,9 @@ Item {
             PMButton {
                 objectName: "stackToggleBtn"
                 tooltip: I18n.tr("连拍组按栈合并显示，每栈只显示代表帧，点击栈展开成员")
-                text: root.stackMode ? I18n.tr("堆叠视图 √") : I18n.tr("堆叠视图")
+                /* 0.7.8b：文字拼「√」改 checkSuffix（Canvas 手绘对勾） */
+                text: I18n.tr("堆叠视图")
+                checkSuffix: root.stackMode
                 Layout.preferredWidth: 96
                 height: 30
                 onClicked: {
@@ -1578,7 +1580,8 @@ Item {
             PMButton {
                 objectName: "groupToggleBtn"
                 tooltip: I18n.tr("分组视图：全部照片按文件夹分组显示，点组头可折叠/展开（与排序解耦——开关状态会记住）")
-                text: root.groupMode ? I18n.tr("分组视图 √") : I18n.tr("分组视图")
+                text: I18n.tr("分组视图")
+                checkSuffix: root.groupMode
                 Layout.preferredWidth: 96
                 height: 30
                 onClicked: root.toggleGroupMode()

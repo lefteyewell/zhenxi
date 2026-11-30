@@ -182,16 +182,58 @@ Popup {
                             tooltip: I18n.tr("停止当前正在运行的分析任务")
                             onClicked: LibraryBridge.stopAnalysis()
                         }
-                        Text {
-                            id: autoStateText
+                        /* 0.7.8b：状态行改「文字 + Canvas 手绘对勾」组合——
+                           √ 是根号字形、✓ 麒麟缺字（0.6.23 结论），零字体依赖 */
+                        Row {
+                            id: autoStateRow
                             height: 30
-                            verticalAlignment: Text.AlignVCenter
                             width: 300
-                            elide: Text.ElideRight
-                            text: ""
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textDim
+                            clip: true
+                            spacing: 6
+                            property var stages: []
+
+                            Text {
+                                height: 30
+                                verticalAlignment: Text.AlignVCenter
+                                text: I18n.tr("分析状态：")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                color: Theme.textDim
+                            }
+                            Repeater {
+                                model: autoStateRow.stages
+                                delegate: Row {
+                                    height: 30
+                                    spacing: 3
+                                    Text {
+                                        height: 30
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: modelData.stage
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: Theme.textDim
+                                    }
+                                    Item {
+                                        width: 11
+                                        height: 30
+                                        CheckMark {
+                                            anchors.centerIn: parent
+                                            width: 10
+                                            height: 10
+                                            visible: modelData.done
+                                            markColor: Theme.text
+                                            strokeWidth: 1.8
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: !modelData.done
+                                            text: "·"
+                                            font.pixelSize: 12
+                                            color: Theme.textDim
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     Text {
@@ -561,11 +603,7 @@ Popup {
     }
 
     function refreshAutoState() {
-        var arr = LibraryBridge.analysisStatus()
-        var parts = []
-        for (var i = 0; i < arr.length; ++i)
-            parts.push(arr[i].stage + (arr[i].done ? "√" : "·"))
-        autoStateText.text = I18n.tr("分析状态：") + parts.join(" ")
+        autoStateRow.stages = LibraryBridge.analysisStatus()
     }
 
     Connections {

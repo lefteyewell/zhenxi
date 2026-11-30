@@ -164,7 +164,12 @@ class FaceDisplayGeometryTest(unittest.TestCase):
             (json.dumps(self.BBOX6[:4]), self.fid))
         self.db.conn.commit()
         f = self.g.photoFaces(self.p)[0]
-        self.assertAlmostEqual(f["nx"], 400 / 2000)
+        # 旧口径按库内尺寸 × min(1, MAX_DIM/6000) 推算基准；MAX_DIM 从设置
+        # 读取（默认 3000），断言跟随当前值而非写死常数（原写死 400/2000
+        # 在 MAX_DIM=3000 的环境恒失败，2026-11-30 修为动态）
+        scale = min(1.0, MAX_DIM / 6000)
+        self.assertAlmostEqual(
+            f["nx"], 400 / max(1, round(6000 * scale)))
 
     def test_face_avatar_uses_detection_dims(self):
         row = (self.fid, json.dumps(self.BBOX6), self.jpg_path, self.thumb,

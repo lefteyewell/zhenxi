@@ -5,10 +5,31 @@ EXIF / folders / arbitrary combinations), thumbnails and full-size viewing,
 batch export at common resolutions — **the app never deletes or modifies your original
 files**.
 
-## Latest release v0.7.8 (2026-11-27)
+## Latest release v0.7.9 (2026-11-30)
 
 > 📥 Download: [Releases page](https://github.com/lefteyewell/zhenxi/releases) ｜
 > 📋 All version changes: [CHANGELOG.md](CHANGELOG.md)
+
+**New**
+
+- **Dedicated app icon** - the app and its shortcuts now show a dedicated camera icon (taskbar and title bar in sync); the Kylin build can be added to / removed from the app menu with one click
+- **Photo rotation in the viewer** - the preview window gains a "Rotate" button, 90° clockwise per click; display-only, the original file is never modified, and the angle resets when switching photos or closing the viewer
+- **Configurable backup count** - new "Library & backup" settings page (default 3, range 1–50); the oldest backups are cleaned up automatically
+- **New help chapter on system requirements** - disk space needs and the database backup mechanism
+
+**Fixed**
+
+- **Thumbnails missing on the duplicates page** - member photos stayed blank; they now display correctly
+- **Clicking a photo on the duplicates page opened the preview window** - clicks now only update the info panel, no popup
+
+**Improved**
+
+- **More readable help dialog** - items now use bold 1/2/3 numbering with paragraph spacing, without redundant chapter headings
+- **Check marks fully replaced** - every "√" radical character used as a check mark (button states, checkboxes, task progress) is now a hand-drawn check that doesn't depend on system fonts, displaying correctly on Kylin's reduced fonts
+- **English translations in sync** - all new entries translated
+
+<details>
+<summary>Previous release v0.7.8 (2026-11-27) summary</summary>
 
 **New**
 
@@ -28,6 +49,8 @@ files**.
 - **Precise return from place/map photo views** - category scrolling position and map viewpoint/zoom/selection are preserved
 - **Higher map zoom limit** - dense GPS points are easier to tell apart; the gazetteer now follows China's official naming (Xizang; South Tibet under Xizang, China; "Hong Kong, China / Macao, China")
 - **English UI completion** - 15 missing translations added, 88 obsolete entries removed
+
+</details>
 
 <details>
 <summary>Previous release v0.7.7 (2026-11-20) summary</summary>

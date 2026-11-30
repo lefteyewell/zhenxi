@@ -285,12 +285,13 @@ Item {
                             color: root.checkedPaths.indexOf(model.path) >= 0 ? Theme.primary : Theme.surface
                             border.width: 1
                             border.color: Theme.divider
-                            Text {
-                                anchors.centerIn: parent
+                            /* 0.7.8b：√ 字符改 Canvas 手绘对勾（同 0.6.23 口径） */
+                            CheckMark {
+                                anchors.fill: parent
+                                anchors.margins: 3
                                 visible: root.checkedPaths.indexOf(model.path) >= 0
-                                text: "√"
-                                font.pixelSize: 12
-                                color: Theme.textOnPrimary
+                                markColor: Theme.textOnPrimary
+                                strokeWidth: 2
                             }
                             MouseArea {
                                 anchors.fill: parent

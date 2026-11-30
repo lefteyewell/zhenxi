@@ -2445,7 +2445,8 @@ def main() -> int:
         report("A61 信息面板人脸列表", False, "无多人脸照片或图库不可见")
         report("A62 人脸指派弹窗(faceMode)", False, "无多人脸照片")
 
-    # A64 重复页点击开大图（0.5.35：嵌套数组 role 丢失曾致无 chip 可点）
+    # A64 重复页点击联动信息栏（0.5.35：嵌套数组 role 曾致无 chip 可点；
+    # 0.7.8b：点击只刷新右侧信息栏、不再弹大图预览——用户要求，本项随之改判）
     _dup_ok = False
     _dup_note = ""
     try:
@@ -2470,13 +2471,16 @@ def main() -> int:
                                  QPoint(int(_p.x()), int(_p.y())))
                 QTest.qWait(500)
                 _viewer = find_obj("photoViewer")  # photoViewer 是 Window，须 QObject 查找
-                _dup_ok = _viewer is not None and bool(_viewer.property("visible"))
-                _dup_note = f"chips={len(_chips)}"
+                _panel = find("infoPanel")
+                _panel_shown = _panel is not None and bool(_panel.property("visible"))
+                _no_popup = _viewer is None or not bool(_viewer.property("visible"))
+                _dup_ok = _panel_shown and _no_popup
+                _dup_note = f"chips={len(_chips)} panel={_panel_shown} 无弹窗={_no_popup}"
             else:
                 _dup_note = "无 chip 实例化（嵌套 role 丢失？）"
     except Exception as _e:  # noqa: BLE001
         _dup_note = f"ERR {_e}"
-    report("A64 重复页点击开大图", _dup_ok, _dup_note)
+    report("A64 重复页点击只联动信息栏", _dup_ok, _dup_note)
 
     # A63 大图查看器人脸框：打开照片 → 点"人脸框"按钮 → faceLayer 可见
     if ggrid is not None and ggrid.property("count") > 0:

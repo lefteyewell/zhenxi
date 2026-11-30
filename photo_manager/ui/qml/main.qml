@@ -1417,12 +1417,9 @@ ApplicationWindow {
                     visible: navState.current === 7
                     onPhotoClicked: (photoId, ids) => {
                         if (photoId < 0) { infoPanel.showDetail({}); return }
+                        /* 0.7.8b：只联动右侧信息栏，不再弹大图预览（用户反馈：
+                           重复页点击本意是查看信息对比，弹预览打扰） */
                         infoPanel.showDetail(LibraryBridge.photoDetail(photoId))
-                        /* 0.5.28：以组内照片为上下文直接打开大图（此前点击无反应） */
-                        if (ids && ids.length > 0) {
-                            photoViewer.setContext(ids, Math.max(0, ids.indexOf(photoId)))
-                            photoViewer.showCurrent()
-                        }
                     }
                 }
 
@@ -3246,7 +3243,7 @@ ApplicationWindow {
             TrayHelper.notifyHidden()
             return
         }
-        /* 正常退出时自动备份（保留最近 10 份），防止崩溃/误操作丢失人工标注 */
+        /* 正常退出时自动备份（保留份数可设置，默认 3），防止崩溃/误操作丢失人工标注 */
         var r = LibraryBridge.backupOnExit()
         if (r.length > 0 && r.charAt(0) !== I18n.tr("备")) {
             console.log(I18n.tr("退出自动备份：") + r)
