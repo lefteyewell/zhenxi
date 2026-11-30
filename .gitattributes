@@ -1,0 +1,6 @@
+# 保留 shell 脚本与桌面文件的 LF 行尾（Linux 目标机必需）
+*.sh text eol=lf
+*.template text eol=lf
+# Windows 批处理保持 CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf

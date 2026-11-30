@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=真昔 · 照片管理系统
+Name[en]=Zhenxi Photo Manager
+GenericName=照片管理
+GenericName[en]=Photo Management
+Comment=本地照片管理：时间线、人脸、语义搜索、地图
+Comment[en]=Local photo management: timeline, faces, semantic search, map
+Exec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+Keywords=photos;照片;图片;相册;
+StartupWMClass=PhotoManager

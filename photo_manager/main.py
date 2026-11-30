@@ -17,7 +17,7 @@ if sys.platform.startswith("linux"):
         if _gst_dir.is_dir():
             os.environ.setdefault("GST_PLUGIN_SYSTEM_PATH", str(_gst_dir))
 
-from PySide6.QtCore import QLockFile, QObject, QCoreApplication, QStandardPaths, QUrl, Slot
+from PySide6.QtCore import QLockFile, QObject, QCoreApplication, QStandardPaths, QSize, QUrl, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu
@@ -33,8 +33,33 @@ from photo_manager.ui.bridge import ThemeController
 from photo_manager.ui.library_bridge import LibraryBridge
 
 
+def _resources_dir() -> Path | None:
+    """随包图标资源目录：frozen 在 _internal/photo_manager/resources，源码跑在包内。"""
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", None)
+        if not base:
+            return None
+        d = Path(base) / "photo_manager" / "resources"
+    else:
+        d = Path(__file__).resolve().parent / "resources"
+    return d if d.is_dir() else None
+
+
 def _app_icon() -> QIcon:
-    """运行时绘制应用/托盘图标（相机意象），避免依赖外部图片资源。"""
+    """应用/托盘图标：优先随包多尺寸资源（高 DPI 清晰），缺失时运行时绘制回退。"""
+    res = _resources_dir()
+    if res is not None:
+        ico = res / "app.ico"
+        if ico.is_file():
+            icon = QIcon(str(ico))
+            if not icon.isNull():
+                return icon
+        for n in (256, 128, 64, 48, 32, 24, 16):
+            png = res / "icons" / f"photo-manager-{n}.png"
+            if png.is_file():
+                icon.addFile(str(png), QSize(n, n))
+
+    # 回退：运行时绘制（相机意象，避免依赖外部图片资源）
     px = QPixmap(64, 64)
     px.fill(QColor(0, 0, 0, 0))
     p = QPainter(px)

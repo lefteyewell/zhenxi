@@ -30,6 +30,8 @@ for pkg in ["pillow_heif", "pillow_jxl_plugin"]:
 # 内置 QML 界面资源
 datas += [("photo_manager/ui/qml", "photo_manager/ui/qml")]
 datas += [("photo_manager/__init__.py", "photo_manager")]
+# 应用图标资源（app.ico 供下方 EXE 嵌入；icons/*.png 与桌面集成脚本随包分发）
+datas += [("photo_manager/resources", "photo_manager/resources")]
 # 许可证随包分发（GPLv3 要求；LGPL/组件署名见 THIRD-PARTY-NOTICES.md）
 datas += [("LICENSE", "."), ("THIRD-PARTY-NOTICES.md", "."), ("升级说明.txt", ".")]
 datas += [("photo_manager/core/rapidocr_config.yaml", "photo_manager/core")]
@@ -89,6 +91,8 @@ if _os.name == "nt":
 
     _v1, v2, v3, v4 = (_app_ver.split(".") + ["0"])[:4]
     # PyInstaller 6.21：EXE(version=) 直接接受 VSVersionInfo 对象（经 versrsrc 注入 exe）
+    # 应用图标（资源管理器/任务栏快捷方式显示专属相机图标）
+    _exe_kwargs["icon"] = str(project / "photo_manager" / "resources" / "app.ico")
     _exe_kwargs["version"] = VSVersionInfo(
         ffi=FixedFileInfo(
             filevers=(int(_v1), int(v2), int(v3), int(v4)),
