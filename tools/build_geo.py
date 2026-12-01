@@ -321,13 +321,28 @@ def build():
     conn.execute("DELETE FROM countries WHERE code='TW'")
     conn.execute("UPDATE countries SET name='Hong Kong, China' WHERE code='HK'")
     conn.execute("UPDATE countries SET name='Macao, China' WHERE code='MO'")
+    # - 南海诸岛：GeoNames 收录越南非法设立的「Hoàng Sa（黄沙县）」行政条目
+    #   （country='VN'，坐标落在西沙群岛内，geoname_id 11496092/12166277），
+    #   与中国官方三沙市（Sansha, CN/Hainan）同址。按中国立场删除，防止
+    #   我国领土以越南行政区形式入库（显示层另有 _SEA_REGIONS 兜底）；
+    #   Truong Sa（长沙县，南沙）同理一并删除。先删关联别名再删本体。
+    conn.execute(
+        "DELETE FROM aliases WHERE geoname_id IN (SELECT geoname_id FROM places "
+        "WHERE country='VN' AND ascii_name IN ('Hoang Sa', 'Truong Sa'))")
+    conn.execute(
+        "DELETE FROM places WHERE country='VN' "
+        "AND ascii_name IN ('Hoang Sa', 'Truong Sa')")
     conn.commit()
     n_ard = conn.execute(
         "SELECT COUNT(*) FROM places WHERE admin1='Arunachal Pradesh'").fetchone()[0]
     n_tw = conn.execute(
         "SELECT COUNT(*) FROM places WHERE country='TW'").fetchone()[0]
-    if n_ard or n_tw:
-        raise RuntimeError(f"中国口径修正未生效: Arunachal={n_ard} TW={n_tw}")
+    n_hs = conn.execute(
+        "SELECT COUNT(*) FROM places WHERE country='VN' "
+        "AND ascii_name IN ('Hoang Sa', 'Truong Sa')").fetchone()[0]
+    if n_ard or n_tw or n_hs:
+        raise RuntimeError(
+            f"中国口径修正未生效: Arunachal={n_ard} TW={n_tw} HoangSa={n_hs}")
 
     # 中文别名：省级
     for zh, ascii1 in CN_PROVINCES.items():

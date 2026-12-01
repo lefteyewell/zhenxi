@@ -67,7 +67,13 @@ def main() -> int:
     if args.offscreen:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-    tmp = Path(tempfile.mkdtemp(prefix="gui_check_"))
+    # 0.7.9a：移出目标禁止临时/隐藏/受管目录（产品规则）。tempfile.mkdtemp()
+    # 在 %TEMP% 下，B26/B27/B58 的移出用例会被 moveOut 拒绝（B27/B58 曾因此
+    # 回归假失败）；改用主目录下的专用目录（脚本结尾统一清理）。
+    tmp = Path.home() / "gui_check_tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
     db_copy = tmp / "library.db"
     # 用 VACUUM INTO 生成测试副本（事务安全）：源库可能处于 WAL 且含未检查点页，
     # 直接 copy2 会丢失 -wal 页导致副本 FTS 损坏（“database disk image is malformed”）。

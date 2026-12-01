@@ -56,9 +56,9 @@ Popup {
         copyChk.enabled = roots !== ""
         copyChk.checked = roots !== "" && LibraryBridge.copyToLibraryEnabled()
         if (roots === "")
-            copyChk.text = I18n.tr("导入时自动复制入库（设置根目录后可用）")
+            copyChk.text = I18n.tr("导入时复制照片到照片库根目录（设置根目录后可用）")
         else
-            copyChk.text = I18n.tr("导入时自动复制入库")
+            copyChk.text = I18n.tr("导入时复制照片到照片库根目录")
     }
 
     contentItem: ColumnLayout {
@@ -84,9 +84,12 @@ Popup {
                 color: Theme.text
             }
             Item { Layout.fillWidth: true }
-            /* 0.5.66：移除头部"关闭"按钮（用户反馈：与"开始使用"重复。
-               二者本有差异——I18n.tr("关闭")不写标记下次仍弹、ESC 同；现只留I18n.tr("开始使用")，
-               ESC 仍可作为I18n.tr("暂不决定")的退出路径） */
+            /* 0.7.9c：恢复头部「关闭」按钮（0.5.66 曾按用户要求移除，现要求加回）。
+               语义与 ESC 一致：不写「不再显示」标记，下次启动仍弹引导 */
+            PMButton {
+                text: I18n.tr("关闭")
+                onClicked: root.close()
+            }
         }
 
         Column {
@@ -145,7 +148,7 @@ Popup {
                 width: parent.width
                 text: I18n.tr("不设置的话，照片会散落在各个原始位置管理：<b>日后原文件被移动、改名或删除时，")
                       + I18n.tr("这些照片将被标记为「系统外删除」而不可见</b>，整理成果与照片本体分离，容易造成混乱。")
-                      + I18n.tr("设置根目录并开启自动复制入库后，新导入的照片会集中收纳、统一管理。")
+                      + I18n.tr("设置根目录并勾选「导入时复制照片到照片库根目录」后，新导入的照片会集中收纳、统一管理。")
                 font.family: Theme.fontFamily
                 font.pixelSize: 11
                 color: Theme.textDim
@@ -180,7 +183,7 @@ Popup {
                             copyChk.checked = true
                             LibraryBridge.setCopyToLibraryEnabled(true)
                             appliedText.text = I18n.tr("已设置照片库根目录：") + p
-                                  + I18n.tr("（已默认开启导入时自动复制入库，可在下方取消勾选）")
+                                  + I18n.tr("（已默认勾选导入时复制照片到照片库根目录，可在下方取消）")
                         } else {
                             appliedText.text = I18n.tr("设置失败：目录不存在或不可访问")
                         }
@@ -203,7 +206,7 @@ Popup {
             CheckBox {
                 id: copyChk
                 objectName: "firstRunCopyChk"
-                text: I18n.tr("导入时自动复制入库（设置根目录后可用）")
+                text: I18n.tr("导入时复制照片到照片库根目录（设置根目录后可用）")
                 font.pixelSize: 12
                 enabled: false
                 onToggled: LibraryBridge.setCopyToLibraryEnabled(checked)

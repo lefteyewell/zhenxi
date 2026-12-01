@@ -38,6 +38,10 @@ Popup {
     padding: 0
 
     property string dialogTitle: I18n.tr("选择文件夹")
+    /* 0.7.9a：true 时搜索框搜整个电脑目录（回收站/系统目录除外）；
+       false（默认）维持原口径——只搜库内已收录目录。
+       移出选目标场景用 true（目标多半在库外）。 */
+    property bool searchWholePC: false
     property string currentPath: ""
     property bool multiSelect: true       // 为 false 时隐藏多选框（备份/移出/导出等"选目标"场景）
     property bool showRecursiveOption: false  // 扫描入库场景显示"包含子文件夹"选项
@@ -99,7 +103,9 @@ Popup {
         emptyText.visible = dirs.length === 0
     }
 
-    /* 0.6.6：搜索状态与过滤（searchActive 时 folderList 显示跨库搜索结果） */
+    /* 0.6.6：搜索状态与过滤（searchActive 时 folderList 显示搜索结果）。
+       0.7.9a：searchWholePC 时走整盘异步搜索（searchFsFoldersAsync），
+       结果经 fsFoldersFound 增量回发、列表渐进填充；否则库内目录同步搜 */
     property bool searchActive: false
     function applyFolderFilter(text) {
         var q = (text || "").trim()
@@ -109,11 +115,34 @@ Popup {
             refresh()
             return
         }
+        if (root.searchWholePC) {
+            folderList.model = []
+            emptyText.text = I18n.tr("正在整个电脑搜索文件夹…")
+            emptyText.visible = true
+            LibraryBridge.searchFsFoldersAsync(q)
+            return
+        }
         var res = LibraryBridge.searchFolders(q)
         folderList.model = res
         folderList.currentIndex = -1
         emptyText.text = I18n.tr("库内没有名称包含「") + q + I18n.tr("」的文件夹")
         emptyText.visible = res.length === 0
+    }
+
+    /* 整盘搜索结果回发：只接受与当前关键词一致的结果（连续输入去抖） */
+    Connections {
+        target: LibraryBridge
+        function onFsFoldersFound(query, json) {
+            if (!root.searchActive || !root.searchWholePC)
+                return
+            var cur = folderSearchField.text.trim()
+            if (query.toLowerCase() !== cur.toLowerCase())
+                return
+            var res = JSON.parse(json)
+            folderList.model = res
+            folderList.currentIndex = -1
+            emptyText.visible = false
+        }
     }
 
     function openDialog(initialPath) {
@@ -237,7 +266,9 @@ Popup {
                 id: folderSearchField
                 objectName: "folderSearchField"
                 Layout.fillWidth: true
-                placeholderText: I18n.tr("按名称搜索文件夹（库内已收录的目录）")
+                placeholderText: root.searchWholePC
+                    ? I18n.tr("按名称搜索文件夹（整个电脑，回收站除外）")
+                    : I18n.tr("按名称搜索文件夹（库内已收录的目录）")
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 selectByMouse: true
@@ -307,7 +338,8 @@ Popup {
                         anchors.left: parent.left
                         anchors.leftMargin: root.multiSelect ? 36 : 12
                         anchors.right: parent.right
-                        anchors.rightMargin: 12
+                        /* 右侧留 16px：竖向滚动条厚 12px（0.7.9a 防遮挡） */
+                        anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: modelData.name

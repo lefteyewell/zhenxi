@@ -87,6 +87,8 @@ class LibraryBridge(QObject):
     message = Signal(str)
     taskProgress = Signal(int, int, str)
     toast = Signal(str, str)  # (text, kind) 终态轻提示
+    spaceShortage = Signal(str)  # 0.7.9d 导入前空间预检不足（弹窗预警，导入暂停）
+    fsFoldersFound = Signal(str, str)  # 0.7.9a 整盘目录搜索回发（query, JSON:[{name,path}]）
     # 0.5.53：后台任务队列（current=正在执行的第几项，1 起；0=尚未开始；
     # stagesJson=["阶段名", ...]）——进度弹窗据此显示任务列表
     chainProgress = Signal(int, int, str)
@@ -1932,20 +1934,79 @@ class LibraryBridge(QObject):
 
     @Slot(result="QVariant")
     def restoreAllMovedOut(self) -> list[str]:
-        """恢复全部已移出目录（回收站一键全恢复）。返回处理的目录列表。"""
+        """恢复全部已移出目录（回收站一键全恢复）。返回处理的目录列表。
+
+        0.7.9a：改为单个后台线程顺序处理全部目录——此前循环调用
+        reimportMovedOut，而后者异步起线程并占 busy 锁，第 2 个目录起
+        全被「有任务正在运行」拒掉，一键实际只恢复了第一个目录。
+        空目录（照片已在系统外删除）保留移出记录；空间不足即中止剩余。"""
         rows = self.db.conn.execute(
             "SELECT DISTINCT dest_dir FROM move_out_records"
         ).fetchall()
         dirs = [r[0] for r in rows]
-        for d in dirs:
-            self.reimportMovedOut(d)
+        if not dirs:
+            return []
+        with self._busy_lock:
+            if self._busy > 0:
+                self._finish(_tr("恢复已取消：有任务正在运行，请稍候"))
+                return []
+            self._busy = 1
+
+        def worker():
+            from photo_manager.core.pipeline import IngestPipeline
+            import sqlite3 as _sq
+
+            total_ok = total_fail = kept = 0
+            try:
+                for folder in dirs:
+                    def prog(done, tot, path="", _f=folder):
+                        self.taskProgress.emit(done or 0, tot or 0, "恢复移出照片")
+
+                    try:
+                        stats = IngestPipeline(
+                            self.db, Path(self.db.path).parent).ingest(
+                            folder, progress_cb=prog)
+                    except Exception:
+                        log.exception("恢复移出照片失败 %s", folder)
+                        total_fail += 1
+                        continue
+                    short = stats.get("space_shortage")
+                    if short:
+                        self.spaceShortage.emit(self._space_shortage_text(short))
+                        self._finish(_tr(
+                            "导入已暂停：磁盘空间不足，该目录未恢复，其余目录已跳过"))
+                        return
+                    wconn = _sq.connect(self.db.path, timeout=10)
+                    try:
+                        if stats.get("indexed", 0) == 0 and stats.get("failed", 0) == 0:
+                            kept += 1   # 目录里没找回照片——记录保留，条目不消失
+                        else:
+                            wconn.execute(
+                                "DELETE FROM move_out_records WHERE dest_dir=?",
+                                (folder,))
+                            total_ok += stats.get("indexed", 0)
+                            total_fail += stats.get("failed", 0)
+                        wconn.commit()
+                    finally:
+                        wconn.close()
+                extra = _tr("，{p1} 个目录未找回照片（记录保留）").format(p1=kept) if kept else ""
+                self._finish(_tr("一键恢复完成：重新导入 {p1} 张（失败 {p2}）{p3}").format(
+                    p1=total_ok, p2=total_fail, p3=extra))
+                self.photosChanged.emit()
+            finally:
+                self._release_busy()
+
+        threading.Thread(target=worker, daemon=True).start()
         return dirs
 
     @Slot(result="QVariant")
     def locations(self) -> list[dict]:
         """地点列表：按 GPS 坐标聚合（3 位精度，与球面地图口径一致）。
         0.7.8：此前用 2 位导致地点分类 22 项 vs 地图 32 项对不上。
-        0.7.8b：合并用户自标地名（name 优先显示标注），并给出文件夹数。"""
+        0.7.8b：合并用户自标地名（name 优先显示标注），并给出文件夹数。
+        0.7.9d：相邻格跨格分裂聚合（cluster_cells）——同一拍摄点跨格不再
+        显示成两个重叠地点。"""
+        from photo_manager.core.library import cluster_cells
         rows = self.db.conn.execute(
             "SELECT ROUND(gps_lat, 3), ROUND(gps_lon, 3), COUNT(*),"
             " COUNT(DISTINCT folder_path) FROM photos"
@@ -1955,43 +2016,59 @@ class LibraryBridge(QObject):
         ).fetchall()
         labels = {(r[0], r[1]): r[2] for r in self.db.conn.execute(
             "SELECT lat_key, lon_key, label FROM place_labels").fetchall()}
+        folders = {(r[0], r[1]): r[3] for r in rows}
+        cells = [(r[0], r[1], r[2]) for r in rows]
         out = []
-        for r in rows:
-            lab = labels.get((r[0], r[1]), "")
-            auto = self._auto_name(r[0], r[1])
-            out.append({"lat": r[0], "lon": r[1],
-                        "name": lab or auto or f"{r[0]:.3f}, {r[1]:.3f}",
+        for rep_lat, rep_lon, total, members in cluster_cells(cells):
+            lab = ""
+            for m in members:
+                if labels.get(m):
+                    lab = labels[m]
+                    break
+            auto = self._auto_name(rep_lat, rep_lon)
+            if len(members) == 1:
+                folder_cnt = folders[members[0]]
+            else:
+                # 跨格合并后文件夹数须重新去重（同一文件夹的照片可能跨格）
+                where, params = self._cells_where(members)
+                folder_cnt = self.db.conn.execute(
+                    "SELECT COUNT(DISTINCT folder_path) FROM photos"
+                    " WHERE status != 'missing' AND archived = 0 AND ("
+                    + where + ")", params).fetchone()[0]
+            out.append({"lat": rep_lat, "lon": rep_lon,
+                        "name": lab or auto or f"{rep_lat:.3f}, {rep_lon:.3f}",
                         "label": lab, "auto": auto,
-                        "photoCount": r[2], "folderCount": r[3]})
+                        "photoCount": total, "folderCount": folder_cnt})
         return out
 
     @Slot(float, float, int, int, result="QVariant")
     def locationPhotos(self, lat: float, lon: float, offset: int = 0,
                        limit: int = 500) -> list[dict]:
-        where = "ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3)"
-        return self._pack(self._photo_rows(where, (lat, lon), limit, offset))
+        # 0.7.9d：坐标所属聚合簇的全部成员格（跨格分裂修复）
+        members = self._cell_members(lat, lon)
+        where, params = self._cells_where(members)
+        return self._pack(self._photo_rows("(" + where + ")", params,
+                                           limit, offset))
 
     @Slot(float, float, int, int, result="QVariant")
     def mapLocationPhotos(self, lat: float, lon: float, offset: int = 0,
                           limit: int = 500) -> list[dict]:
-        """球面地图点选：按 3 位精度取该聚合点的照片（地点分类页仍用 2 位）。
-        mapPoints 返回原始坐标（如 39.9042），故这里按 SQL ROUND 对齐，
-        不能依赖调用方先 round（跨语言浮点误差 + 调用方易漏）。"""
-        where = "ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3)"
-        return self._pack(self._photo_rows(where, (lat, lon), limit, offset))
+        """球面地图点选：按 3 位精度取该聚合点的照片（口径与 locationPhotos
+        完全一致，0.7.9 起直接委托，避免双份实现漂移）。mapPoints 返回原始
+        坐标（如 39.9042），locationPhotos 内按 SQL ROUND 对齐。"""
+        return self.locationPhotos(lat, lon, offset, limit)
 
     @Slot(float, float, result=int)
     def mapLocationCount(self, lat: float, lon: float) -> int:
-        return self.db.conn.execute(
-            "SELECT COUNT(*) FROM photos WHERE status != 'missing' AND archived = 0"
-            " AND ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3)",
-            (lat, lon),
-        ).fetchone()[0]
+        """口径与 locationCount 一致（3 位格），0.7.9 起直接委托。"""
+        return self.locationCount(lat, lon)
 
     @Slot(result=str)
     def mapPlaceList(self) -> str:
-        """已标地点列表（用户自标地名 + 照片数 + 文件夹数），供地图页地点面板显示。
-        JSON: [[lat, lon, label, photoCount, folderCount], ...] 按照片数降序。"""
+        """已标地点列表（用户自标地名 + 照片数 + 文件夹数 + GPS），供地图页地点面板显示。
+        JSON: [[lat, lon, label, photoCount, folderCount], ...] 按照片数降序。
+        0.7.9：不再隐藏零照片标注（照片归档/移走后地图标注仍在，
+        面板同步显示 0 张，口径与地图一致），并返回 GPS 坐标供面板显示。"""
         rows = self.db.conn.execute(
             "SELECT p.lat_key, p.lon_key, p.label, COUNT(ph.id),"
             " COUNT(DISTINCT ph.folder_path) "
@@ -2000,25 +2077,65 @@ class LibraryBridge(QObject):
             " AND ROUND(ph.gps_lon,3)=ROUND(p.lon_key,3)"
             " AND ph.status != 'missing' AND ph.archived = 0 "
             "GROUP BY p.lat_key, p.lon_key, p.label "
-            "HAVING COUNT(ph.id) > 0 "
             "ORDER BY COUNT(ph.id) DESC, p.label"
         ).fetchall()
         return json.dumps([[r[0], r[1], r[2], r[3], r[4]] for r in rows],
                           ensure_ascii=False)
+
+    @staticmethod
+    def _coord_pairs(coords):
+        """坐标成员归一：兼容 QML 两种形态——[lat, lon] 数组与 {lat, lon} 对象
+        （球面聚合 members 为对象数组；直接按 dict 迭代会取到键名字符串，致
+        统计恒 0——0.7.9 修复）。"""
+        out = []
+        for pair in coords or []:
+            if isinstance(pair, dict):
+                out.append((float(pair.get("lat") or 0.0),
+                            float(pair.get("lon") or 0.0)))
+            else:
+                out.append((float(pair[0]), float(pair[1])))
+        return out
+
+    @staticmethod
+    def _cells_where(cells):
+        """成员格列表 → (where, params)：逐格 ROUND 3 位精确匹配的 OR 列表
+        （调用方需自行加括号——_photo_rows 等把 where 直接拼在 AND 后）。"""
+        where = " OR ".join(
+            ["(ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3))"]
+            * len(cells))
+        params = [v for pair in cells for v in pair]
+        return where, params
+
+    def _gps_cells(self) -> list[tuple]:
+        """全部 GPS 聚合格：[(lat3, lon3, count), ...]（跨格聚合的公共输入）。"""
+        return [(r[0], r[1], r[2]) for r in self.db.conn.execute(
+            "SELECT ROUND(gps_lat,3), ROUND(gps_lon,3), COUNT(*) FROM photos"
+            " WHERE status != 'missing' AND archived = 0"
+            " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL"
+            " GROUP BY 1, 2").fetchall()]
+
+    def _cell_members(self, lat: float, lon: float) -> list[tuple]:
+        """坐标所属聚合簇的全部成员格（0.7.9d 跨格分裂修复）。
+        坐标按 3 位取整后命中某聚合簇 → 返回其成员格列表；
+        无照片数据的坐标返回单格自身（空查询）。"""
+        from photo_manager.core.library import cluster_cells
+        key = (round(float(lat), 3), round(float(lon), 3))
+        for _rl, _rn, _t, members in cluster_cells(self._gps_cells()):
+            if key in members:
+                return members
+        return [key]
 
     @Slot(str, result=str)
     def mapCoordsStats(self, coords_json: str) -> str:
         """球面聚合点：按坐标列表统计照片数与文件夹数（口径同 mapCoordsCount）。
         JSON: {"photos": N, "folders": M}。"""
         try:
-            coords = json.loads(coords_json)
+            coords = self._coord_pairs(json.loads(coords_json))
         except Exception:
             coords = []
         if not coords:
             return json.dumps({"photos": 0, "folders": 0})
-        where = " OR ".join(
-            ["(ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3))"] * len(coords))
-        params = [v for pair in coords for v in pair]
+        where, params = self._cells_where(coords)
         r = self.db.conn.execute(
             "SELECT COUNT(*), COUNT(DISTINCT folder_path) FROM photos"
             " WHERE status != 'missing' AND archived = 0 AND (" + where + ")",
@@ -2030,14 +2147,12 @@ class LibraryBridge(QObject):
     def mapCoordsCount(self, coords_json: str) -> int:
         """球面聚合点：按坐标列表统计照片数（coords_json=[[lat,lon],...]）。"""
         try:
-            coords = json.loads(coords_json)
+            coords = self._coord_pairs(json.loads(coords_json))
         except Exception:
             return 0
         if not coords:
             return 0
-        where = " OR ".join(
-            ["(ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3))"] * len(coords))
-        params = [v for pair in coords for v in pair]
+        where, params = self._cells_where(coords)
         return self.db.conn.execute(
             "SELECT COUNT(*) FROM photos WHERE status != 'missing'"
             " AND archived = 0 AND (" + where + ")",
@@ -2049,23 +2164,23 @@ class LibraryBridge(QObject):
                         limit: int = 500) -> list[dict]:
         """球面聚合点：按坐标列表取照片（与 mapCoordsCount 同口径）。"""
         try:
-            coords = json.loads(coords_json)
+            coords = self._coord_pairs(json.loads(coords_json))
         except Exception:
             return []
         if not coords:
             return []
-        where = " OR ".join(
-            ["(ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3))"] * len(coords))
-        params = [v for pair in coords for v in pair]
-        return self._pack(self._photo_rows(where, params, limit, offset))
+        where, params = self._cells_where(coords)
+        return self._pack(self._photo_rows("(" + where + ")", params,
+                                           limit, offset))
 
     @Slot(float, float, result=int)
     def locationCount(self, lat: float, lon: float) -> int:
+        # 0.7.9d：口径与 locationPhotos 一致（聚合簇全部成员格）
+        members = self._cell_members(lat, lon)
+        where, params = self._cells_where(members)
         return self.db.conn.execute(
-            "SELECT COUNT(*) FROM photos WHERE status != 'missing' AND archived = 0"
-            " AND ROUND(gps_lat,3)=ROUND(?,3) AND ROUND(gps_lon,3)=ROUND(?,3)",
-            (lat, lon),
-        ).fetchone()[0]
+            "SELECT COUNT(*) FROM photos WHERE status != 'missing'"
+            " AND archived = 0 AND (" + where + ")", params).fetchone()[0]
 
     @Slot(result="QVariant")
     def devices(self) -> list[dict]:
@@ -2312,6 +2427,18 @@ class LibraryBridge(QObject):
             try:
                 stats = IngestPipeline(self.db, Path(self.db.path).parent).ingest(
                     folder, progress_cb=prog)
+                short = stats.get("space_shortage")
+                if short:
+                    # 0.7.9d：空间预检不足——预警并暂停（不删除移出记录，可重试）
+                    self.spaceShortage.emit(self._space_shortage_text(short))
+                    self._finish(_tr("导入已暂停：磁盘空间不足，未恢复任何照片"))
+                    return
+                if stats.get("indexed", 0) == 0 and stats.get("failed", 0) == 0:
+                    # 0.7.9a：目录里没有找回任何照片（多半已在系统外删除）——
+                    # 保留移出记录，条目不消失；文件回填后可重试恢复
+                    self._finish(_tr(
+                        "未在该文件夹找回任何照片（可能已被删除），移出记录保留"))
+                    return
                 # 0.6.10：后台 worker 独立连接（不与 UI 共享）
                 import sqlite3 as _sq
 
@@ -2592,6 +2719,219 @@ class LibraryBridge(QObject):
         except OSError:
             return []
         out.sort(key=lambda d: (not d["isDir"], d["name"].lower()))
+        return out
+
+    # ---------- 0.7.9a：系统回收站识别（移出目标禁止选回收站） ----------
+    _RECYCLE_COMPONENTS = ("$recycle.bin", "system volume information")
+
+    @classmethod
+    def is_recycle_path(cls, path: str | None) -> bool:
+        """判断路径是否为系统回收站（或系统卷信息目录）。
+
+        Windows：任意盘根下的 $RECYCLE.BIN（还有误名 $RECYCLER/RECYCLED 旧
+        系统）；Linux/麒麟：~/.local/share/Trash；macOS：~/.Trash。
+        按路径组件小写匹配，兼容正反斜杠混写。"""
+        if not path:
+            return False
+        p = os.path.abspath(str(path)).replace("\\", "/").lower().rstrip("/")
+        if not p:
+            return False
+        for comp in p.split("/")[1:]:
+            if comp in cls._RECYCLE_COMPONENTS:
+                return True
+        home = os.path.expanduser("~").replace("\\", "/").lower().rstrip("/")
+        if p.startswith(home + "/"):
+            rest = p[len(home) + 1:]
+            if rest == ".trash" or rest.startswith(".trash/") \
+                    or rest == ".local/share/trash" or rest.startswith(".local/share/trash/"):
+                return True
+        return False
+
+    @Slot(str, result=bool)
+    def isRecycleBinFolder(self, path: str) -> bool:
+        """QML 选目标弹窗用：所选文件夹是否为系统回收站。"""
+        return self.is_recycle_path(path)
+
+    # ---------- 0.7.9a：移出目标合法性（回收站/临时/隐藏/库内受管目录） ----------
+    @classmethod
+    def is_temp_or_hidden_path(cls, path: str | None) -> bool:
+        """判断路径是否为临时文件夹或隐藏文件夹。
+
+        临时：系统临时目录（tempfile.gettempdir() / TEMP / TMP / /tmp /
+        /var/tmp / /dev/shm）及其子路径，或任一路径组件恰好名为 tmp/temp。
+        隐藏：任一路径组件以「.」开头（.git/.cache/.trash 等），或
+        Windows 下目标（含最近存在祖先）带 FILE_ATTRIBUTE_HIDDEN 属性。"""
+        if not path:
+            return False
+        p = os.path.abspath(str(path)).replace("\\", "/").rstrip("/")
+        low = p.lower()
+        if not low:
+            return False
+        import tempfile
+
+        temp_roots = {tempfile.gettempdir()}
+        for var in ("TEMP", "TMP"):
+            v = os.environ.get(var)
+            if v:
+                temp_roots.add(os.path.abspath(v))
+        temp_roots.update({"/tmp", "/var/tmp", "/dev/shm"})
+        for r in temp_roots:
+            rr = r.replace("\\", "/").rstrip("/").lower()
+            if rr and (low == rr or low.startswith(rr + "/")):
+                return True
+        for comp in p.split("/")[1:]:
+            if len(comp) > 1 and comp.startswith("."):
+                return True
+            if comp.lower() in ("tmp", "temp"):
+                return True
+        if os.name == "nt":
+            import stat as _stat
+
+            probe = p
+            while True:
+                try:
+                    st = os.stat(probe)
+                    if st.st_file_attributes & _stat.FILE_ATTRIBUTE_HIDDEN:
+                        return True
+                    break
+                except (OSError, AttributeError):
+                    parent = os.path.dirname(probe)
+                    if parent == probe:
+                        break
+                    probe = parent
+        return False
+
+    def is_managed_path(self, path: str | None) -> bool:
+        """判断路径是否在照片库根目录或任一已纳入管理的扫描根之下。
+
+        「检查照片文件夹」（定时/手动）扫描的正是这些根——移出文件到
+        这里会被重新扫描收录，等于没移出，还留下一条恢复不回的移出记录。"""
+        if not path:
+            return False
+        p = os.path.abspath(str(path)).replace("\\", "/").rstrip("/").lower()
+        if not p:
+            return False
+        roots = list(self._library_roots_list())
+        roots += [r[0] for r in self.db.conn.execute(
+            "SELECT path FROM scan_roots").fetchall()]
+        for r in roots:
+            if not r:
+                continue
+            rr = os.path.abspath(r).replace("\\", "/").rstrip("/").lower()
+            if rr and (p == rr or p.startswith(rr + "/")):
+                return True
+        return False
+
+    def _move_out_blocked_reason(self, dest_dir: str) -> str:
+        """移出目标校验：合法返回空串，否则返回可显示的拒绝原因。"""
+        if not dest_dir or not str(dest_dir).strip():
+            return _tr("移出目标文件夹无效")
+        d = str(dest_dir)
+        if self.is_recycle_path(d):
+            return _tr("不能移出到系统回收站：请选择普通文件夹")
+        if self.is_temp_or_hidden_path(d):
+            return _tr("不能移出到临时文件夹或隐藏文件夹：请选择普通文件夹")
+        if self.is_managed_path(d):
+            return _tr("不能移出到照片库或已纳入管理的文件夹：移过去的照片会被重新扫描收录，等于没有移出。请选择管理范围外的普通文件夹")
+        return ""
+
+    @Slot(str, result=str)
+    def moveOutBlockedReason(self, path: str) -> str:
+        """QML 选目标弹窗用：返回移出目标的拒绝原因（空串=允许）。"""
+        return self._move_out_blocked_reason(path)
+
+    # ---------- 0.7.9a：整盘目录搜索（移出选目标弹窗，异步增量回发） ----------
+    _FS_SKIP_DIRS = {"$recycle.bin", "system volume information", "windows",
+                     "program files", "program files (x86)", "programdata",
+                     "appdata", "library", "node_modules", ".git", ".venv",
+                     "venv", "__pycache__", ".cache", ".npm", ".cargo",
+                     "site-packages"}
+    _fs_search_seq = 0   # 最新请求序号（连续输入去抖：旧任务扫完直接丢弃）
+
+    def _fs_folders_scan_batches(self, name: str, budget: float = 15.0):
+        """整盘目录名扫描（生成器）：有界广度优先，逐批产出结果。
+
+        跳过回收站与常见系统/依赖目录（_FS_SKIP_DIRS），深度 ≤10、
+        总量 ≤60 条；每累计 ≥10 条新结果或扫满 1 秒 yield 一批
+        [{name, path}]——行结构与 fsChildren 兼容，弹窗委托直接复用。
+        本机实测约 9 秒扫 4 万目录，同步调用会冻结 UI，故仅供后台线程用。"""
+        q = (name or "").strip().lower()
+        if not q:
+            return
+        import time as _t
+
+        deadline = _t.monotonic() + budget
+        out: list[dict] = []
+        seen: set[str] = set()
+        frontier = [(r["path"], 1) for r in self.fsRoots()]
+        emitted = 0
+        last_emit = _t.monotonic()
+        while frontier and len(out) < 60 and _t.monotonic() < deadline:
+            d, depth = frontier.pop(0)
+            try:
+                with os.scandir(d) as it:
+                    for e in it:
+                        if len(out) >= 60 or _t.monotonic() >= deadline:
+                            break
+                        try:
+                            if not e.is_dir(follow_symlinks=False):
+                                continue
+                        except OSError:
+                            continue
+                        low = e.name.lower()
+                        if low in self._FS_SKIP_DIRS:
+                            continue
+                        key = e.path.replace("\\", "/").lower()
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        if q in low:
+                            out.append({"name": e.name, "path": e.path})
+                        if depth < 10:
+                            frontier.append((e.path, depth + 1))
+            except OSError:
+                continue
+            now = _t.monotonic()
+            if len(out) > emitted and (len(out) - emitted >= 10
+                                       or now - last_emit >= 1.0
+                                       or len(out) >= 60):
+                yield list(out)
+                emitted = len(out)
+                last_emit = now
+        if len(out) > emitted:
+            yield list(out)
+
+    @Slot(str)
+    def searchFsFoldersAsync(self, name: str) -> None:
+        """整盘按名称搜索文件夹（异步版，0.7.9a：移出选目标弹窗的搜索框）。
+
+        此前该弹窗搜索只覆盖库内已收录目录（searchFolders），移出目标多半
+        在库外，搜不到。后台线程扫盘，结果经 fsFoldersFound(query, json)
+        增量回发——弹窗列表渐进填充，不冻结 UI；连续输入时旧关键词任务
+        作废（seq 去抖）。"""
+        q = (name or "").strip().lower()
+        if not q:
+            return
+        self._fs_search_seq += 1
+        seq = self._fs_search_seq
+
+        def worker():
+            import json as _json
+
+            for batch in self._fs_folders_scan_batches(q, budget=15.0):
+                if seq != self._fs_search_seq:
+                    return   # 用户已输入新关键词，本轮作废
+                self.fsFoldersFound.emit(q, _json.dumps(batch, ensure_ascii=False))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str, result="QVariant")
+    def searchFsFolders(self, name: str) -> list[dict]:
+        """整盘按名称搜索文件夹（同步版，预算 15 秒）——UI 走异步版
+        searchFsFoldersAsync（增量回发不冻结界面）；本同步版供测试/脚本。"""
+        out: list[dict] = []
+        for batch in self._fs_folders_scan_batches(name, budget=15.0):
+            out = batch
         return out
 
     # ---------- 系统浏览器式文件夹树（侧边栏"全部照片"下拉） ----------
@@ -3153,6 +3493,12 @@ class LibraryBridge(QObject):
 
         if isinstance(ids, QJSValue):
             ids = ids.toVariant()
+        # 0.7.9a：目标不合法（回收站/临时/隐藏/库内受管目录）直接拒绝
+        #（占 busy 锁之前，不产生任务）
+        reason = self._move_out_blocked_reason(dest_dir)
+        if reason:
+            self._finish(reason)
+            return 0
         with self._busy_lock:
             if self._busy > 0:
                 self._finish("移出已取消：有任务正在运行，请稍候")
@@ -3240,6 +3586,11 @@ class LibraryBridge(QObject):
             if not src.exists():
                 # 源文件已在系统外删除：无法移动，但仍从管理索引中清除
                 conn.execute("DELETE FROM photos WHERE id=?", (pid,))
+                # 0.7.9a：同步清掉复制入库映射——否则移出后重新导入同一源
+                # 文件（mtime/size 未变）会被 library_imports 去重静默跳过，
+                # 照片回不来（违背「移出≈从未导入」的口径）
+                conn.execute("DELETE FROM library_imports WHERE dest_path=?",
+                             (path,))
                 if thumb:
                     try:
                         os.unlink(thumb)
@@ -3263,8 +3614,11 @@ class LibraryBridge(QObject):
                 failed += 1
                 log.warning("移出失败 %s: %s", src, e)
                 continue
-            # 从库中清除（faces/ocr_texts/photo_tags/event_photos 级联删除，FTS 触发器同步）
+            # 从库中清除（faces/ocr_texts/photo_tags/event_photos 级联删除，
+            # FTS 触发器同步；library_imports 映射同步清理——理由见上）
             conn.execute("DELETE FROM photos WHERE id=?", (pid,))
+            conn.execute("DELETE FROM library_imports WHERE dest_path=?",
+                         (path,))
             # 记录"已移出"供回收站一键恢复（同一事务，失败回滚不产生脏记录）
             conn.execute(
                 "INSERT INTO move_out_records(dest_dir, file_name) VALUES (?,?)",
@@ -3542,7 +3896,7 @@ class LibraryBridge(QObject):
         for i in (ids or []):
             pid = int(i)
             row = self.db.conn.execute(
-                "SELECT thumbnail_path FROM photos"
+                "SELECT thumbnail_path, file_path FROM photos"
                 " WHERE id=? AND status='pending_delete'",
                 (pid,),
             ).fetchone()
@@ -3558,6 +3912,10 @@ class LibraryBridge(QObject):
                 except Exception:
                     log.warning("缩略图删除失败: %s", row[0], exc_info=True)
             self.db.conn.execute("DELETE FROM photos WHERE id=?", (pid,))
+            # 0.7.9a：同步清掉复制入库映射（理由同移出——重新导入同一源
+            # 文件不被 library_imports 去重静默跳过）
+            self.db.conn.execute(
+                "DELETE FROM library_imports WHERE dest_path=?", (row[1],))
             n += 1
         self.db.conn.commit()
         if n:
@@ -3783,6 +4141,7 @@ class LibraryBridge(QObject):
         from photo_manager.core.pipeline import IngestPipeline
 
         total_new = total_fail = 0
+        paused = False
         try:
             for i, folder in enumerate(folders):
 
@@ -3792,20 +4151,30 @@ class LibraryBridge(QObject):
                 pipe = IngestPipeline(self.db, Path(self.db.path).parent)
                 stats = pipe.ingest(folder, progress_cb=prog, recursive=recursive,
                                     copy_root=self._copy_roots_for(folder))
+                short = stats.get("space_shortage")
+                if short:
+                    # 0.7.9d：空间预检不足——弹窗预警，暂停本次导入（后续文件夹不再继续）
+                    paused = True
+                    self.spaceShortage.emit(self._space_shortage_text(short))
+                    self._finish(_tr("导入已暂停：磁盘空间不足，未导入任何照片"))
+                    break
                 total_new += stats.get("indexed", 0)
                 total_fail += stats.get("failed", 0)
-            self._finish(
-                _tr("扫描完成：新增 {p1} 张").format(p1=total_new)
-                + (_tr("，失败 {p1} 张").format(p1=total_fail) if total_fail else "")
-            )
-            self.photosChanged.emit()
+            if not paused:
+                self._finish(
+                    _tr("扫描完成：新增 {p1} 张").format(p1=total_new)
+                    + (_tr("，失败 {p1} 张").format(p1=total_fail) if total_fail else "")
+                )
+                self.photosChanged.emit()
         except Exception as e:
             log.exception("GUI 批量扫描失败")
             self._finish(_tr("扫描失败：{p1}").format(p1=e))
+            paused = True
         finally:
             self._release_busy()
-        self._start_auto_chain()
-        self._maybe_auto_clip()
+        if not paused:
+            self._start_auto_chain()
+            self._maybe_auto_clip()
 
     # ---------- 照片库根目录 / 复制入库（C12） ----------
     @staticmethod
@@ -3883,6 +4252,29 @@ class LibraryBridge(QObject):
         if under_any(anchor, roots):
             return []
         return roots
+
+    @staticmethod
+    def _fmt_bytes(n: int) -> str:
+        """字节 → 人类可读（≥1GB 显示 GB，否则 MB）。"""
+        n = max(0, int(n))
+        if n >= 1024 ** 3:
+            return f"{n / 1024 ** 3:.1f} GB"
+        return f"{n / 1024 ** 2:.0f} MB"
+
+    def _space_shortage_text(self, shortage) -> str:
+        """空间预检预警条目 → 弹窗正文（0.7.9d）。"""
+        lines = [_tr("以下空间不足，导入已暂停（未导入任何照片）：")]
+        for it in shortage or []:
+            need = self._fmt_bytes(it.get("need", 0))
+            free = self._fmt_bytes(it.get("free", 0))
+            if it.get("kind") == "library":
+                lines.append(_tr("· 照片库根目录所在盘：本次需约 {p1}，可用 {p2}")
+                             .format(p1=need, p2=free))
+            else:
+                lines.append(_tr("· 程序数据所在盘（数据库/缩略图增长）：本次需约 {p1}，可用 {p2}")
+                             .format(p1=need, p2=free))
+        lines.append(_tr("请清理空间或调整照片库根目录后重试。"))
+        return "\n".join(lines)
 
     @Slot(result="QVariant")
     def libraryRootsInfo(self) -> list[dict]:
@@ -4146,6 +4538,7 @@ class LibraryBridge(QObject):
             if p and p not in roots and os.path.isdir(p):
                 roots.append(p)
         added = failed = 0
+        paused = False
         try:
             def prog(done, total, path=""):
                 self.taskProgress.emit(done or 0, total or 0, "检查照片文件夹")
@@ -4155,24 +4548,34 @@ class LibraryBridge(QObject):
                 stats = pipe.ingest(r, progress_cb=prog, recursive=True,
                                     copy_root=self._copy_roots_for(r),
                                     register_roots=False)
+                short = stats.get("space_shortage")
+                if short:
+                    # 0.7.9d：空间预检不足——预警并暂停（跳过后续根与完整性报告）
+                    paused = True
+                    self.spaceShortage.emit(self._space_shortage_text(short))
+                    self._finish(_tr("检查已暂停：磁盘空间不足，未收录任何照片"))
+                    break
                 added += stats.get("indexed", 0)
                 failed += stats.get("failed", 0)
-            rep = check_integrity(self.db)
-            self._integrity = rep
-            self.photosChanged.emit()
-            cnt = rep.get("counts", {})
-            self._finish(
-                _tr("检查完成：新增收录 {p1} 张；缺失 {p2} 张、").format(p1=added, p2=cnt.get('missing', 0))
-                + _tr("被改动 {p1} 张（详情见完整性校验）").format(p1=cnt.get('changed', 0))
-            )
+            if not paused:
+                rep = check_integrity(self.db)
+                self._integrity = rep
+                self.photosChanged.emit()
+                cnt = rep.get("counts", {})
+                self._finish(
+                    _tr("检查完成：新增收录 {p1} 张；缺失 {p2} 张、").format(p1=added, p2=cnt.get('missing', 0))
+                    + _tr("被改动 {p1} 张（详情见完整性校验）").format(p1=cnt.get('changed', 0))
+                )
         except Exception as e:
             log.exception("检查照片文件夹失败")
             self._finish(_tr("检查失败：{p1}").format(p1=e))
+            paused = True
         finally:
             self._release_busy()
-        if analyze_after:
-            self._start_auto_chain()
-        self._maybe_auto_clip()
+        if not paused:
+            if analyze_after:
+                self._start_auto_chain()
+            self._maybe_auto_clip()
 
     # ---------- 定时任务（C12：一次 / 每日，运行期间生效） ----------
     def start_scheduler(self) -> None:
@@ -5761,16 +6164,23 @@ class LibraryBridge(QObject):
 
     @Slot(result="QVariant")
     def mapPoints(self) -> list[dict]:
-        """GPS 散点数据：按坐标聚合，返回 {lat, lon, count, autoName} 列表
-        （无瓦片离线散点图）。autoName 供未标注点显示自动地名。"""
-        rows = self.db.conn.execute(
-            "SELECT gps_lat, gps_lon, COUNT(*) FROM photos"
+        """GPS 散点数据：按坐标聚合，返回 {lat, lon, count, autoName, keys} 列表
+        （无瓦片离线散点图）。autoName 供未标注点显示自动地名。
+        0.7.9d：相邻格跨格分裂聚合——同一拍摄点跨到相邻格合并为一个点，
+        keys 为成员格 [[lat,lon],...] 供 QML 标注匹配与整组取照片。"""
+        from photo_manager.core.library import cluster_cells
+        cells = [(r[0], r[1], r[2]) for r in self.db.conn.execute(
+            "SELECT ROUND(gps_lat, 3), ROUND(gps_lon, 3), COUNT(*) FROM photos"
             " WHERE status != 'missing' AND archived = 0"
             " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL"
-            " GROUP BY ROUND(gps_lat, 3), ROUND(gps_lon, 3)"
-        ).fetchall()
-        return [{"lat": r[0], "lon": r[1], "count": r[2],
-                 "autoName": self._auto_name(r[0], r[1])} for r in rows]
+            " GROUP BY 1, 2"
+        ).fetchall()]
+        out = []
+        for rep_lat, rep_lon, total, members in cluster_cells(cells):
+            out.append({"lat": rep_lat, "lon": rep_lon, "count": total,
+                        "autoName": self._auto_name(rep_lat, rep_lon),
+                        "keys": [[m[0], m[1]] for m in members]})
+        return out
 
     @Slot(result=str)
     def mapLabels(self) -> str:
@@ -5805,9 +6215,10 @@ class LibraryBridge(QObject):
     @Slot(float, float, int, int, result="QVariant")
     def mapPhotos(self, lat: float, lon: float, offset: int = 0,
                   limit: int = 500) -> list[dict]:
-        """按精确坐标取照片（散点点击 → 图库）。"""
-        where = "ROUND(gps_lat,3)=? AND ROUND(gps_lon,3)=?"
-        return self._pack(self._photo_rows(where, (round(lat, 3), round(lon, 3)),
+        """按坐标取照片（散点点击 → 图库）；0.7.9d 含跨格聚合成员格。"""
+        members = self._cell_members(lat, lon)
+        where, params = self._cells_where(members)
+        return self._pack(self._photo_rows("(" + where + ")", params,
                                            limit, offset))
 
     @Slot(result=int)
@@ -6425,7 +6836,7 @@ class LibraryBridge(QObject):
             "byDevice": dist("SELECT COALESCE(NULLIF(camera_model,''),'未知设备'),"
                              " COUNT(*) FROM photos WHERE status != 'missing' AND archived = 0"
                              " GROUP BY camera_model ORDER BY 2 DESC"),
-"byLocation": dist("SELECT ROUND(gps_lat,2)||','||ROUND(gps_lon,2),"
+"byLocation": dist("SELECT ROUND(gps_lat,3)||','||ROUND(gps_lon,3),"
                            " COUNT(*) FROM photos WHERE status != 'missing' AND archived = 0"
                            " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL"
                            " GROUP BY 1 ORDER BY 2 DESC"),

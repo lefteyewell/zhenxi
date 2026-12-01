@@ -70,6 +70,7 @@ Dialog {
     property real _faceThr: 0.6   /* 0.5.67 人脸聚类相似度阈值（0.6.28 补26 默认 0.6） */
     property string _parMode: "auto"   /* 0.6.9 分析并行度 */
     property int _parCustom: 4
+    property int _backupKeep: 3   /* 0.7.9 备份保留份数 */
 
     function openSettings() {
         _clipAuto = LibraryBridge ? LibraryBridge.clipAutoIndexEnabled() : false
@@ -79,6 +80,7 @@ Dialog {
         _faceThr = LibraryBridge ? LibraryBridge.faceClusterThreshold() : 0.6
         _parMode = LibraryBridge ? LibraryBridge.analysisParallelMode() : "auto"
         _parCustom = LibraryBridge ? LibraryBridge.analysisParallelCustom() : 4
+        _backupKeep = LibraryBridge ? LibraryBridge.backupKeepCount() : 3
         darkChk.checked = (ThemeController ? ThemeController.dark : false)
         sceneTagsArea.text = LibraryBridge ? LibraryBridge.sceneTags() : ""
         copyLibChk.checked = LibraryBridge ? LibraryBridge.copyToLibraryEnabled() : false
@@ -139,7 +141,7 @@ Dialog {
             Layout.fillHeight: true
             clip: true
             currentIndex: 0
-            model: [I18n.tr("智能分析"), I18n.tr("照片库根目录"), I18n.tr("启动与常驻"), I18n.tr("界面"), I18n.tr("场景词表")]
+            model: [I18n.tr("智能分析"), I18n.tr("照片库根目录"), I18n.tr("启动与常驻"), I18n.tr("界面"), I18n.tr("场景词表"), I18n.tr("库与备份")]
             delegate: Rectangle {
                 width: catNav.width
                 height: 36
@@ -327,7 +329,7 @@ Dialog {
             ColumnLayout {
                 spacing: Theme.spacingSmall
                 Text {
-                    text: I18n.tr("照片库根目录（可多个；导入时复制入库的目标）")
+                    text: I18n.tr("照片库根目录（可多个；导入时复制照片的目标位置）")
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -396,7 +398,8 @@ Dialog {
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.spacingSmall
-                            anchors.rightMargin: Theme.spacingSmall
+                            /* 0.7.9a：右缘留出竖向滚动条厚度（12px），容量文字不被盖 */
+                            anchors.rightMargin: 14
                             spacing: Theme.spacingSmall
                             Text {
                                 text: model.primary ? "★ " + model.path : "  " + model.path
@@ -424,7 +427,7 @@ Dialog {
                 CheckBox {
                     id: copyLibChk
                     objectName: "copyLibChk"
-                    text: I18n.tr("导入时把照片库以外的照片复制入库")
+                    text: I18n.tr("导入时复制照片到照片库根目录（仅复制照片库以外的照片）")
                     checked: false
                     onCheckedChanged: {
                         if (root.visible && LibraryBridge)
@@ -433,10 +436,11 @@ Dialog {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: I18n.tr("开启后，导入/检查时不在任何照片库根目录下的照片会按「源文件夹名/子路径」")
-                          + I18n.tr("整体复制入库（只复制照片文件，其余一律不复制），源照片保持原样不动。")
+                    text: I18n.tr("勾选后，导入/检查时不在任何照片库根目录下的照片会按「源文件夹名/子路径」")
+                          + I18n.tr("整体复制到照片库根目录（只复制照片文件，其余一律不复制），源照片保持原样不动。")
                           + I18n.tr("★ 为默认根；某个根磁盘空间不足时，自动改用其他有空间的根")
                           + I18n.tr("（按文件大小预留 256MB 余量挑选）。")
+                          + I18n.tr("导入前会自动检查照片库空间与数据库增长空间，不足时预警并暂停导入。")
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
                     color: Theme.textDim
@@ -580,6 +584,60 @@ Dialog {
                     text: I18n.tr("词表 = 内置 29 词 + 你追加的词（-词 可排除内置词）。导入照片后的自动分析")
                           + I18n.tr("与工具中心「自动打标签」都用这份词表；自动场景标签写在「场景/」层级下")
                           + I18n.tr("（如 场景/海边）。改动后需重跑一次打标才作用于已有照片（需要 CLIP 模型与语义向量）。")
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    color: Theme.textDim
+                    wrapMode: Text.Wrap
+                }
+                Item { Layout.fillHeight: true }
+            }
+
+            /* ========== 5 库与备份（0.7.9） ========== */
+            ColumnLayout {
+                spacing: Theme.spacingMedium
+                Text {
+                    text: I18n.tr("库与备份")
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    color: Theme.textDim
+                }
+                Row {
+                    spacing: Theme.spacingMedium
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("备份保留份数")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        color: Theme.text
+                    }
+                    SpinBox {
+                        id: backupKeepBox
+                        anchors.verticalCenter: parent.verticalCenter
+                        from: 1
+                        to: 50
+                        value: root._backupKeep
+                        font.family: Theme.fontFamily
+                        onValueModified: {
+                            root._backupKeep = value
+                            if (LibraryBridge) LibraryBridge.setBackupKeepCount(value)
+                        }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("份")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        color: Theme.text
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: I18n.tr("每次正常退出软件会自动备份照片库数据库到程序目录的 data/backups/（文件名含时间），")
+                          + I18n.tr("只保留最近 N 份，更旧的自动删除；手动「立即备份」与「从备份恢复」产生的备份同样参与轮换。")
+                          + I18n.tr("每份备份约为整个照片库数据库的大小（照片原图不会被复制）。")
+                          + I18n.tr("菜单独有「备份到…」可把备份存到任意位置，不占用这里的空间。")
+                          + I18n.tr("直接删除 data/backups/ 里的备份文件也是安全的。")
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
                     color: Theme.textDim

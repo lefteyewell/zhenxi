@@ -554,7 +554,8 @@ Rectangle {
             Column {
                 id: detailCol
                 objectName: "detailCol"
-                width: detailScroll.width
+                /* 0.7.9a：右缘留出竖向滚动条厚度（12px），跳转 chip/取值行不被盖 */
+                width: detailScroll.width - 14
                 spacing: 10
 
                 /* 无照片时的占位提示 */

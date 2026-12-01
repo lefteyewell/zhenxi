@@ -400,7 +400,8 @@ Item {
                            错位的来源之一；批量操作走顶部批量栏） */
                         visible: !root.multiSelect
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.spacingSmall
+                        /* 0.7.9a：右缘留出竖向滚动条厚度（12px），此前 8px 按钮被盖 */
+                        anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
                         z: 2

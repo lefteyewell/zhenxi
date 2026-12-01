@@ -5,10 +5,57 @@ EXIF / folders / arbitrary combinations), thumbnails and full-size viewing,
 batch export at common resolutions — **the app never deletes or modifies your original
 files**.
 
-## Latest release v0.7.9 (2026-11-30)
+## Latest release v0.7.10 (2026-12-01)
 
 > 📥 Download: [Releases page](https://github.com/lefteyewell/zhenxi/releases) ｜
 > 📋 All version changes: [CHANGELOG.md](CHANGELOG.md)
+
+**New**
+
+- **"Move out" button on the toolbar** - right next to "↑ Export": select photos and move them out of the library into a regular folder
+- **Back button walks the browsing history** - after jump-to-same-day / event / map dot / search navigation, "Back" returns to the previous browsing state instead of a fixed page
+- **Folder search covers the whole PC** - the move-out folder picker now searches folder names across the entire computer, with progressive results that never block the UI (Recycle Bin and system folders are skipped)
+
+**Fixed**
+
+- **Moved-out photos could not be re-imported** - the "already copied into library" flag was not cleared on move-out, so re-importing the same photo was silently skipped; now cleared
+- **Blank map page** - with no GPS-tagged photos in the library, the graticule was never drawn; the globe wireframe and 30° graticule now draw unconditionally (consistent on all platforms)
+- **"Restore all" only restored the first folder** - restore tasks were blocked one by one by the busy lock; all folders are now restored sequentially with a summary. If the photos are gone, the record is kept with a clear message
+- **Scrollbar overlap** - a full audit fixed 16 spots where the floating scrollbar covered text/buttons (folder photo counts, trash file names, rename/merge buttons, and more)
+
+**Improved**
+
+- **Safer move-out targets** - moving out to the Recycle Bin, temp folders, hidden folders, or library-managed folders is now rejected with a clear reason
+- **Sidebar tooltips** - all 15 navigation items now explain what they do
+- **Offline gazetteer hardened** - Vietnamese names for Xisha/Nansha (Hoang Sa/Truong Sa) removed from the offline place-name data, so automatic names more reliably use official Chinese names
+- **English translations in sync** - all new entries translated
+
+<details>
+<summary>Previous release v0.7.9a (2026-12-01) summary</summary>
+
+**New**
+
+- **Disk-space pre-check before import** - photo library space and database growth are analyzed before importing; if space is insufficient, a warning dialog appears and the import pauses
+- **Cross-cell merging on the map** - photos of one spot that straddle adjacent grid cells no longer split into two overlapping dots; counts add up and a click shows the whole group. Category-place list merges accordingly
+- **Official names for the South China Sea islands** - automatic place names now use official Chinese names (Xisha / Nansha / Zhongsha / Dongsha Islands, Huangyan Island); region-name search such as `gps:Xisha Islands` is supported
+- **Chinese names in southern Tibet** - major towns (Baxika/Pasighat, Yitanajia/Itanagar, etc.) display per official Chinese maps
+
+**Fixed**
+
+- **Map header stats stuck at 0** - the header always showed "0 photos, 0 folders"; now counts correctly
+- **Inconsistent place criteria** - advanced-search location, category places, map dots and labeled places now share one coordinate precision, with GPS coordinates shown where appropriate
+
+**Improved**
+
+- **More restrained auto place names** - distance now reads "距 X km" style ("X km from <place>"); names beyond 50 km are no longer shown to avoid misleading references
+- **Help dialog revamp** - adaptive height, hardware requirements moved to chapter 1, a space quick-calc formula card, card-style items, and a new note on how photo-library roots affect storage
+- **First-run dialog** - the top-right "Close" button is back
+- **Wording** - the copy-on-import feature is consistently called "copy photos into the photo library root on import"
+- **English translations in sync** - all new entries translated
+</details>
+
+<details>
+<summary>Previous release v0.7.9 (2026-11-30) summary</summary>
 
 **New**
 
@@ -27,6 +74,7 @@ files**.
 - **More readable help dialog** - items now use bold 1/2/3 numbering with paragraph spacing, without redundant chapter headings
 - **Check marks fully replaced** - every "√" radical character used as a check mark (button states, checkboxes, task progress) is now a hand-drawn check that doesn't depend on system fonts, displaying correctly on Kylin's reduced fonts
 - **English translations in sync** - all new entries translated
+</details>
 
 <details>
 <summary>Previous release v0.7.8 (2026-11-27) summary</summary>

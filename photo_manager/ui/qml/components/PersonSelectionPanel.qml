@@ -128,7 +128,8 @@ Rectangle {
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: Theme.spacingSmall
-                    anchors.rightMargin: Theme.spacingSmall
+                    /* 0.7.9a：右缘留出竖向滚动条厚度（12px），✕ 按钮不被盖 */
+                    anchors.rightMargin: 14
                     spacing: Theme.spacingSmall
 
                     /* 代表脸头像（同人物网格裁剪口径） */

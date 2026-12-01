@@ -328,7 +328,9 @@ Item {
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 8 + (model.depth - 1) * 14
-                    anchors.rightMargin: 8
+                    /* 0.7.9a：右侧留出竖向滚动条厚度 12px（+2 间隙）——此前仅 8px，
+                       "仅已添加"模式下行末照片数会被悬浮滚动条遮挡 */
+                    anchors.rightMargin: 14
                     spacing: 5
 
                     TriCheck {

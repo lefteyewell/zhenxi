@@ -256,9 +256,12 @@ Dialog {
                 ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
                 model: issueModel
                 delegate: RowLayout {
-                    width: issueList.width
                     height: 40
                     spacing: Theme.spacingSmall
+                    /* 0.7.9a：右缘留出竖向滚动条厚度（12px）——此前满宽零边距，
+                       文件名/文件夹路径直接被滚动条盖住 */
+                    x: 8
+                    width: issueList.width - 24
                     Rectangle {
                         width: 32; height: 32
                         radius: Theme.radiusSmall

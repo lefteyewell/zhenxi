@@ -126,7 +126,8 @@ Dialog {
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: Theme.spacingSmall + (model.depth || 0) * 18
-                        anchors.rightMargin: Theme.spacingSmall
+                        /* 0.7.9a：右缘留出竖向滚动条厚度（12px），照片数不被盖 */
+                        anchors.rightMargin: 14
                         spacing: Theme.spacingSmall
                         Text {
                             text: model.name

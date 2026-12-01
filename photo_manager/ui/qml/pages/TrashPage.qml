@@ -361,7 +361,8 @@ Item {
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.spacingSmall
-                            anchors.rightMargin: Theme.spacingSmall
+                            /* 0.7.9a：右缘留出竖向滚动条厚度（12px），此前 8px 文件名被盖 */
+                            anchors.rightMargin: 14
                             spacing: Theme.spacingSmall
                             CheckBox {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -484,7 +485,8 @@ Item {
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.spacingSmall
-                            anchors.rightMargin: Theme.spacingSmall
+                            /* 0.7.9a：右缘留出竖向滚动条厚度（12px），此前 8px 文件名被盖 */
+                            anchors.rightMargin: 14
                             spacing: Theme.spacingSmall
                             CheckBox {
                                 anchors.verticalCenter: parent.verticalCenter

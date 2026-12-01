@@ -67,6 +67,16 @@ class IngestPipeline:
         relocated_src_map: dict[str, tuple[str, float, int]] = {}
         copy_roots = ([copy_root] if isinstance(copy_root, (str, os.PathLike))
                       else [r for r in (copy_root or []) if r])
+        # 0.7.9d：导入前空间预检（照片库空间 + 程序数据库增长空间）——
+        # 不足时不复制、不写库，整体暂停导入并返回预警条目（由 UI 弹窗告知）
+        if files:
+            from photo_manager.core.library import check_space
+
+            shortage = check_space(files, copy_roots, self.data_dir)
+            if shortage:
+                return {"new": len(scan.new_files), "changed": len(scan.changed_files),
+                        "indexed": 0, "failed": 0, "scan_sec": round(scan.duration, 2),
+                        "space_shortage": shortage}
         if copy_roots:
             from photo_manager.core.library import relocate_file
 

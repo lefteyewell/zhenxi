@@ -135,7 +135,8 @@ Popup {
             ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
 
             Column {
-                width: parent.width
+                /* 0.7.9a：右缘留出竖向滚动条厚度（12px），字段行不再被滚动条压住 */
+                width: parent.width - 14
                 spacing: Theme.spacingSmall
 
         Text {

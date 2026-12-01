@@ -26,7 +26,8 @@ test_data/
 test_data*/
 test_data_real/
 data/
-# 大体积权重（CLIP onnx/geo）不入库；人脸小模型与 CLIP 配置随仓库分发
+# 大体积权重（CLIP onnx）不入库；人脸小模型、CLIP 配置与离线地名库 geo.sqlite
+# 随仓库分发（0.7.9b 起：geo.sqlite 含中国口径修正，24MB 数据文件随 git 分发）
 models/*
 !models/face_detection_yunet_2023mar.onnx
 !models/face_recognition_sface_2021dec.onnx
@@ -35,6 +36,9 @@ models/clip/*
 !models/clip/config.json
 !models/clip/preprocessor_config.json
 !models/clip/vocab.txt
+!models/geo
+models/geo/*
+!models/geo/geo.sqlite
 *.db
 *.db-journal
 *.db-wal

@@ -266,7 +266,7 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
                 ToolTip.text: I18n.tr("按图像质量评分挑出的高质量照片")
-                onTriggered: { navState.current = 0; gallery.loadFlag("pick") }
+                onTriggered: { mainContent.navPush(); navState.current = 0; gallery.loadFlag("pick") }
             }
             MenuItem {
                 text: I18n.tr("已评级（≥1★）")
@@ -274,7 +274,7 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
                 ToolTip.text: I18n.tr("你给过 1 星及以上评级的照片")
-                onTriggered: { navState.current = 0; gallery.loadRated(1) }
+                onTriggered: { mainContent.navPush(); navState.current = 0; gallery.loadRated(1) }
             }
             MenuItem {
                 text: I18n.tr("高评分（≥4★）")
@@ -282,7 +282,7 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
                 ToolTip.text: I18n.tr("4 星及以上的高分照片")
-                onTriggered: { navState.current = 0; gallery.loadRated(4) }
+                onTriggered: { mainContent.navPush(); navState.current = 0; gallery.loadRated(4) }
             }
         }
 
@@ -762,6 +762,17 @@ ApplicationWindow {
                         enabled: gallery.selectedIds.length > 0
                         onClicked: exportDialog.open()
                     }
+                    /* 0.7.9a：移出——把所选照片搬到指定文件夹并从库中清除（不删
+                       文件，回收站可恢复）；与导出并排，选中后可用 */
+                    PMButton {
+                        objectName: "tbMoveOut"
+                        tooltip: I18n.tr("把所选照片移动到指定文件夹并从库中清除（不删除文件，可在回收站恢复）")
+                        text: I18n.tr("↗ 移出")
+                        width: 78
+                        height: 30
+                        enabled: gallery.selectedIds.length > 0
+                        onClicked: moveOutPicker.openDialog()
+                    }
                     PMButton {
                         objectName: "tbTag"
                         tooltip: I18n.tr("给所选照片批量添加标签")
@@ -903,6 +914,8 @@ ApplicationWindow {
                             delegate: ItemDelegate {
                                 width: suggestList.width
                                 height: 28
+                                /* 0.7.9a：右缘留出竖向滚动条厚度（12px） */
+                                rightPadding: 16
                                 text: modelData
                                 font.pixelSize: 12
                                 font.family: Theme.fontFamily
@@ -1144,9 +1157,13 @@ ApplicationWindow {
                     NavItem {
                         objectName: "navAll"
                         label: I18n.tr("全部照片")
+                        tooltip: I18n.tr("浏览库内全部照片，按拍摄时间倒序；可展开「按文件夹」目录树按文件夹浏览")
                         active: navState.current === 0
                         onClicked: {
                             // 只显示全部照片；不切换文件夹树（避免误触展开/收起）
+                            // 0.7.9a：侧栏切换也是一次状态跳转，先入栈——筛选视图
+                            // （同日/事件照片等）点「全部照片」后，返回应回到筛选前状态
+                            mainContent.navPush()
                             navState.current = 0
                             mainContent.showAll()
                         }
@@ -1203,6 +1220,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             anchors.topMargin: 2
                             onFolderChosen: (path, count) => {
+                                mainContent.navPush()
                                 navState.current = 0
                                 gallery.loadDir(path)
                                 statusText.text = I18n.tr("文件夹：") + path + "（" + count + I18n.tr(" 张）")
@@ -1228,11 +1246,13 @@ ApplicationWindow {
                     NavItem {
                         objectName: "navEvents"
                         label: I18n.tr("事件"); active: navState.current === 1
+                        tooltip: I18n.tr("按拍摄时间自动把照片归类成事件（旅行、聚会等），可改名、合并")
                         onClicked: { navState.current = 1; mainContent.showEvents() }
                     }
                     NavItem {
                         objectName: "navDuplicates"
                         label: I18n.tr("重复"); active: navState.current === 7
+                        tooltip: I18n.tr("找出内容相同或高度相似的照片组，帮助清理冗余、每组只留最好的")
                         onClicked: { navState.current = 7; mainContent.showDuplicates() }
                     }
                     }
@@ -1246,21 +1266,25 @@ ApplicationWindow {
                     NavItem {
                         objectName: "navPeople"
                         label: I18n.tr("人物"); active: navState.current === 3
+                        tooltip: I18n.tr("按人脸自动聚类分组，给人物命名后即可按人浏览和搜索照片")
                         onClicked: { navState.current = 3; mainContent.showCategory("people") }
                     }
                     NavItem {
                         objectName: "navLocations"
                         label: I18n.tr("地点"); active: navState.current === 4
+                        tooltip: I18n.tr("按拍摄地点（GPS 坐标）聚合照片，可直接标注或修改地名")
                         onClicked: { navState.current = 4; mainContent.showCategory("locations") }
                     }
                     NavItem {
                         objectName: "navDevices"
                         label: I18n.tr("设备"); active: navState.current === 5
+                        tooltip: I18n.tr("按拍摄所用的相机 / 手机型号分组浏览照片")
                         onClicked: { navState.current = 5; mainContent.showCategory("devices") }
                     }
                     NavItem {
                         objectName: "navTags"
                         label: I18n.tr("标签"); active: navState.current === 6
+                        tooltip: I18n.tr("按自己打的标签分类浏览与筛选照片")
                         onClicked: { navState.current = 6; mainContent.showCategory("tags") }
                     }
                     }
@@ -1275,42 +1299,50 @@ ApplicationWindow {
                     NavItem {
                         objectName: "navExport"
                         label: I18n.tr("已导出")
+                        tooltip: I18n.tr("查看历史导出记录（时间、数量、格式与目标位置）")
                         active: navState.current === 18
                         onClicked: mainContent.showExportHistory()
                     }
                     NavItem {
                         objectName: "navTimeline"
                         label: I18n.tr("时间线"); active: navState.current === 11
+                        tooltip: I18n.tr("按年月查看拍摄数量分布，快速定位某个时期的照片")
                         onClicked: { navState.current = 11; mainContent.showTimeline() }
                     }
                     NavItem {
                         objectName: "navMemory"
                         label: I18n.tr("回忆"); active: navState.current === 15
+                        tooltip: I18n.tr("「当年今日」：翻出往年同一天拍摄的照片")
                         onClicked: { navState.current = 15; mainContent.showOnThisDay() }
                     }
                     NavItem {
                         objectName: "navArchive"
                         label: I18n.tr("作废"); active: navState.current === 16
+                        tooltip: I18n.tr("把不想再看到的照片移出普通浏览（只打标记、不删原图），随时可恢复显示")
                         onClicked: { navState.current = 16; mainContent.showArchive() }
                     }
                     NavItem {
                         objectName: "navAlbums"
                         label: I18n.tr("相册"); active: navState.current === 17
+                        tooltip: I18n.tr("手动创建相册，自由挑选照片组织成主题合集")
                         onClicked: { navState.current = 17; mainContent.showAlbums() }
                     }
                     NavItem {
                         objectName: "navStats"
                         label: I18n.tr("统计"); active: navState.current === 12
+                        tooltip: I18n.tr("库的整体概览：数量趋势、器材分布、标签热度等图表")
                         onClicked: { navState.current = 12; mainContent.showStats() }
                     }
                     NavItem {
                         objectName: "navMap"
                         label: I18n.tr("地图"); active: navState.current === 14
+                        tooltip: I18n.tr("在线框地球上按 GPS 坐标查看照片拍摄位置，可标注地名")
                         onClicked: { navState.current = 14; mainContent.showMap() }
                     }
                     NavItem {
                         objectName: "navTrash"
                         label: I18n.tr("回收站"); active: navState.current === 13
+                        tooltip: I18n.tr("管理移出与缺失的照片记录；移出的可一键重新导入，彻底删除需二次确认")
                         onClicked: { navState.current = 13; mainContent.showTrash() }
                     }
                     }
@@ -1405,6 +1437,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: navState.current === 1
                     onEventClicked: (eventId) => {
+                        mainContent.navPush()
                         gallery.loadEvent(eventId)
                         navState.current = 2
                     }
@@ -1432,6 +1465,7 @@ ApplicationWindow {
                     title: I18n.tr("人物")
                     hint: I18n.tr("按人脸聚类结果查看某位人物出现的照片")
                     onItemClicked: (item) => {
+                        mainContent.navPush()
                         gallery.loadPerson(item.id)
                         navState.current = 8
                     }
@@ -1486,6 +1520,7 @@ ApplicationWindow {
                     title: I18n.tr("地点")
                     hint: I18n.tr("按 GPS 坐标聚合地点")
                     onItemClicked: (item) => {
+                        mainContent.navPush()
                         gallery.loadLocation(item.lat, item.lon)
                         navState.current = 9
                     }
@@ -1500,6 +1535,7 @@ ApplicationWindow {
                     title: I18n.tr("设备")
                     hint: I18n.tr("按相机型号查看照片")
                     onItemClicked: (item) => {
+                        mainContent.navPush()
                         gallery.loadDevice(item.cameraModel)
                         navState.current = 10
                     }
@@ -1511,6 +1547,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: navState.current === 6
                     onItemClicked: (item) => {
+                        mainContent.navPush()
                         gallery.loadTag(item.path)
                         navState.current = 8
                     }
@@ -1555,10 +1592,12 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: navState.current === 11
                     onMonthClicked: (ym) => {
+                        mainContent.navPush()
                         gallery.loadDateMonth(ym)
                         navState.current = 0
                     }
                     onDayClicked: (day) => {
+                        mainContent.navPush()
                         gallery.loadDateDay(day)
                         navState.current = 0
                     }
@@ -1578,11 +1617,13 @@ ApplicationWindow {
                     visible: navState.current === 14
                     onLocationClicked: (lat, lon) => {
                         /* 单点入口（兼容） */
+                        mainContent.navPush()
                         gallery.loadMapLocation(lat, lon)
                         navState.current = 9
                     }
                     onCoordsClicked: (coords, label) => {
                         /* 聚合点：打开整组坐标的照片，不是只有代表点那 1~2 张 */
+                        mainContent.navPush()
                         gallery.loadMapCoords(coords, label)
                         navState.current = 9
                     }
@@ -1655,6 +1696,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: navState.current === 17
                     onAlbumClicked: (albumId, name) => {
+                        mainContent.navPush()
                         gallery.loadAlbum(albumId, name)
                         navState.current = 2
                     }
@@ -1693,17 +1735,53 @@ ApplicationWindow {
                 function showArchive() { navState.current = 16; archivePage.refresh() }
                 function showExportHistory() { navState.current = 18; exportHistoryPage.refresh() }
                 function showAlbums() { navState.current = 17; albumsPage.refresh() }
-                function showSimilar() { navState.current = 0; gallery.loadSimilar() }
-                function showFaceSearch() { navState.current = 0; gallery.loadFaceSearch() }
+                function showSimilar() { navPush(); navState.current = 0; gallery.loadSimilar() }
+                function showFaceSearch() { navPush(); navState.current = 0; gallery.loadFaceSearch() }
                 function showStats() { navState.current = 12; statsPage.refresh() }
                 function showMap() { navState.current = 14; mapPage.refresh() }
                 function showTrash() { navState.current = 13; trashPage.refresh() }
-                function loadSearch(q) { navState.current = 0; gallery.search(q) }
+                function loadSearch(q) { navPush(); navState.current = 0; gallery.search(q) }
 
-                /* 返回键：按图库当前 backTarget 回到来源页（无来源则回全部）。
-                   0.7.8d：地点分类页与地图页返回时不刷新——精确保留离开时的
-                   滚动位置 / 地球仪视角（地图仅静默刷新数据 reloadKeepView） */
+                /* 返回键：0.7.9a 导航历史——「返回」回到上一状态而非按入口
+                   类型硬编码的 backTarget。navPush 在每次进入图库筛选视图
+                   前记录（来源页, 图库筛选快照）；navBack 弹栈还原——来源页
+                   为图库态（0/2/8/9/10）时整体恢复快照，分类页/地图等按
+                   0.7.8d 口径保留视图不刷新。栈空退回旧 backTarget 兜底。 */
+                property var _hist: []
+                function navPush() {
+                    var s = { page: navState.current, snap: gallery.snapshot() }
+                    if (_hist.length > 0) {
+                        var t = _hist[_hist.length - 1]
+                        if (t.page === s.page
+                                && JSON.stringify(t.snap) === JSON.stringify(s.snap))
+                            return   /* 连续同状态导航去重（同一来源重复跳转） */
+                    }
+                    _hist.push(s)
+                    if (_hist.length > 50) _hist.shift()
+                }
                 function navBack() {
+                    if (_hist.length > 0) {
+                        var s = _hist.pop()
+                        var p = s.page
+                        if (p === 0 || p === 2 || p === 8 || p === 9 || p === 10) {
+                            navState.current = p
+                            gallery.restoreSnapshot(s.snap)
+                        } else if (p === 1) showEvents()
+                        else if (p === 3) { navState.current = 3; showCategory("people") }
+                        else if (p === 4) navState.current = 4
+                        else if (p === 5) { navState.current = 5; showCategory("devices") }
+                        else if (p === 6) { navState.current = 6; showCategory("tags") }
+                        else if (p === 11) showTimeline()
+                        else if (p === 14) { navState.current = 14; mapPage.reloadKeepView() }
+                        else if (p === 17) showAlbums()
+                        else if (p === 12 || p === 13 || p === 15 || p === 16 || p === 18)
+                            navState.current = p
+                        else showAll()
+                        return
+                    }
+                    /* 栈空：按图库当前 backTarget 回到来源页（无来源则回全部）。
+                       0.7.8d：地点分类页与地图页返回时不刷新——精确保留离开时的
+                       滚动位置 / 地球仪视角（地图仅静默刷新数据 reloadKeepView） */
                     var t = gallery.backTarget
                     if (t === 1) showEvents()
                     else if (t === 3) { navState.current = 3; showCategory("people") }
@@ -1765,10 +1843,13 @@ ApplicationWindow {
                     personMoveDialog.currentPersonId = 0
                     personMoveDialog.open()
                 }
-                /* 0.5.31：右栏快速跳转（同日/同文件夹/同相机/同标签） */
+                /* 0.5.31：右栏快速跳转（同日/同文件夹/同相机/同标签）
+                   0.7.9a：跳转前 navPush 记录来源状态——返回时回到跳转前的
+                   页面与视图（如全部照片跳「同日」后返回仍回全部照片） */
                 onJumpRequested: (kind, value) => {
                     if (!value || value.length === 0)
                         return
+                    navPush()
                     if (kind === "date")
                         gallery.loadDateDay(value)
                     else if (kind === "folder")
@@ -1957,6 +2038,11 @@ ApplicationWindow {
         function onToast(text, kind) {
             toastLayer.show(text, kind)
         }
+        /* 0.7.9d：导入前空间预检不足——弹窗预警（导入已暂停） */
+        function onSpaceShortage(text) {
+            shortageText.text = text
+            spaceShortageDialog.open()
+        }
         /* 0.6.3：后台任务忙/闲切换状态栏居中提示（busyChanged 在任务起止时发射） */
         function onBusyChanged() {
             busyHint.visible = LibraryBridge.busyCount() > 0
@@ -1978,6 +2064,7 @@ ApplicationWindow {
         function onStacksDetected(count) {
             /* 0.5.32：堆叠检测出栈后图库自动切到堆叠视图（不强制跳转页面，
                用户当前在工具中心仍停留在原地，回到图库即是合并视图） */
+            mainContent.navPush()
             gallery.loadStacks()
             toastLayer.show(I18n.tr("已合并 ") + count + I18n.tr(" 组连拍，图库已切换到堆叠视图，可随时切回"), "success")
         }
@@ -2105,8 +2192,17 @@ ApplicationWindow {
         objectName: "moveOutPicker"
         dialogTitle: I18n.tr("选择移出目标文件夹（照片将移到此处并从索引清除）")
         multiSelect: false
+        /* 0.7.9a：移出目标多半在库外——搜索框改搜整个电脑（回收站/系统目录除外） */
+        searchWholePC: true
         property string pendingFolder: ""
         onPathChosen: (folder) => {
+            /* 0.7.9a：目标不合法（回收站/临时/隐藏/库内受管目录）——拒绝执行
+               并显示原因（bridge.moveOut 亦兜底同款校验） */
+            var reason = LibraryBridge.moveOutBlockedReason(folder)
+            if (reason) {
+                statusText.text = reason
+                return
+            }
             pendingFolder = folder
             if (gallery.selectedIds.length > 0)
                 moveOutConfirm.open()
@@ -2167,6 +2263,26 @@ ApplicationWindow {
                 statusText.text = I18n.tr("数据库已初始化（清空 ") + res.photos + I18n.tr(" 条记录），备份：") + res.backup
             else
                 statusText.text = I18n.tr("初始化失败：") + res.error
+        }
+    }
+
+    /* 0.7.9d：导入前空间预检不足的预警弹窗（导入已暂停，未导入任何照片） */
+    Dialog {
+        id: spaceShortageDialog
+        closePolicy: Popup.CloseOnEscape
+        /* 0.6.23：确认弹窗不允许点击外部关闭（防菜单打开瞬间被逸散点击经 CloseOnPressOutside 自关） */
+        objectName: "spaceShortageDialog"
+        modal: true
+        title: I18n.tr("磁盘空间不足")
+        standardButtons: Dialog.Ok
+        width: 500
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        contentItem: Label {
+            id: shortageText
+            font.family: Theme.fontFamily
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
         }
     }
 

@@ -56,6 +56,36 @@ _DISPLAY_NAME_MAP = {
     "macao": "中国澳门",
     "Macao SAR": "中国澳门",
     "Macao SAR, China": "中国澳门",
+    # 0.7.9d：南海诸岛——GeoNames 收录了越南/菲律宾方面的争议条目
+    # （Hoang Sa 对应西沙、Truong Sa 对应南沙、Zhongsha Islands 对应中沙、
+    # Pratas/Dongsha 对应东沙、Scarborough Shoal 对应黄岩岛），显示层一律
+    # 映射为中国官方名称，绝不输出外方称谓。
+    "Hoang Sa": "西沙群岛",
+    "Hoang Sa Islands": "西沙群岛",
+    "Hoàng Sa": "西沙群岛",
+    "Truong Sa": "南沙群岛",
+    "Truong Sa Islands": "南沙群岛",
+    "Trường Sa": "南沙群岛",
+    "Spratly Islands": "南沙群岛",
+    "Spratly": "南沙群岛",
+    "Zhongsha Islands": "中沙群岛",
+    "Pratas": "东沙群岛",
+    "Dongsha": "东沙群岛",
+    "Dongsha Islands": "东沙群岛",
+    "Scarborough Shoal": "黄岩岛",
+    # 0.7.9d：中印边界东段（藏南地区）——GeoNames 用印方行政名
+    # （Arunachal Pradesh），主要城镇按中国官方地图名称显示。
+    # 藏南城镇的中文别名（达旺镇/邦迪拉/孔萨/达波里约等）已在 aliases
+    # 表内置，这里补齐缺中文别名的常见城镇；生僻城镇无权威中文译名，
+    # 保持原名不硬译。西段（阿克赛钦一带）无城镇条目，无需处理。
+    "Pasighat": "巴昔卡",
+    "Itanagar": "伊塔那加",
+    "Naharlagun": "纳哈拉贡",
+    "Ziro": "济罗",
+    "Along": "阿隆",
+    "Tezu": "特祖",
+    "Changlang": "昌朗",
+    "Anini": "阿尼尼",
 }
 
 
@@ -64,6 +94,24 @@ def localized_name(name: str | None) -> str | None:
     if not name:
         return name
     return _DISPLAY_NAME_MAP.get(name, name)
+
+
+# 南海诸岛区域命名（0.7.9d，用户拍板方案 A）：GeoNames cities1000 只有
+# 城市条目，南海广大海域没有中国条目，就近取城市必然取到越南/菲律宾地名。
+# 这里内置四大群岛（+黄岩岛）的经纬度包围盒：坐标落盒内且最近城市超过
+# _REGION_CITY_MAX_KM（开阔海域），直接显示官方区域名。bbox 已刻意收边，
+# 避开巴拉望（117°E 以东）、文莱沿海城市圈等邻近陆地。
+# 顺序敏感：黄岩岛必须排在「中沙群岛」之前（先命中优先）。
+_SEA_REGIONS = (
+    ("黄岩岛", (14.95, 15.35, 117.45, 118.05)),
+    ("东沙群岛", (20.4, 21.3, 116.3, 117.2)),
+    ("西沙群岛", (15.5, 17.4, 110.7, 113.3)),
+    ("中沙群岛", (14.9, 16.4, 113.3, 117.45)),
+    ("南沙群岛", (4.0, 12.2, 109.5, 117.0)),
+)
+# 区域盒内最近城市超过此距离视为开阔海域，用区域名（方案 A）；
+# 否则仍走普通就近城市逻辑（如贴近文莱海岸的照片正常显示当地城镇）。
+_REGION_CITY_MAX_KM = 50.0
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -133,7 +181,12 @@ class GeoCoder:
         return result
 
     def _reverse_core(self, lat: float, lon: float) -> str | None:
+        # 0.7.9d 方案 A：先看是否落在南海诸岛区域盒内（开阔海域直接用
+        # 官方区域名，不再就近取外方城市）
+        region = self._region_name(lat, lon)
         # 逐步扩大搜索半径，直到找到候选
+        best = None
+        best_d = 1e9
         for deg in (1.0, 3.0, 8.0, 30.0):
             cands = self._q(
                 "SELECT geoname_id, name, ascii_name, country, admin1, admin2, "
@@ -141,46 +194,56 @@ class GeoCoder:
                 "FROM places WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
                 (lat - deg, lat + deg, lon - deg, lon + deg),
             )
-            if not cands:
-                continue
-            best = None
-            best_d = 1e9
             for c in cands:
                 d = _haversine_km(lat, lon, c["lat"], c["lon"])
                 if d < best_d:
                     best_d = d
                     best = c
-            if best is None:
-                continue
-            return self._format(best, best_d)
+            if best is not None:
+                break
 
         # 全球范围内最近（兜底，极少触发）
-        allc = self._q(
-            "SELECT geoname_id, name, ascii_name, country, admin1, admin2, lat, lon "
-            "FROM places"
-        )
-        best = None
-        best_d = 1e9
-        for c in allc:
-            d = _haversine_km(lat, lon, c["lat"], c["lon"])
-            if d < best_d:
-                best_d = d
-                best = c
-        return self._format(best, best_d) if best else None
+        if best is None:
+            allc = self._q(
+                "SELECT geoname_id, name, ascii_name, country, admin1, admin2, "
+                "lat, lon FROM places"
+            )
+            for c in allc:
+                d = _haversine_km(lat, lon, c["lat"], c["lon"])
+                if d < best_d:
+                    best_d = d
+                    best = c
 
-    def _format(self, c, dist_km: float) -> str:
+        if best is None:
+            return region
+        if region is not None and best_d > _REGION_CITY_MAX_KM:
+            # 区域盒内的开阔海域：官方区域名优先
+            return region
+        return self._format(best, best_d)
+
+    @staticmethod
+    def _region_name(lat: float, lon: float) -> str | None:
+        """坐标命中的南海诸岛区域名（不在任何区域盒内返回 None）。"""
+        for name, (s, n, w, e) in _SEA_REGIONS:
+            if s <= lat <= n and w <= lon <= e:
+                return name
+        return None
+
+    def _format(self, c, dist_km: float) -> str | None:
         # 0.7.8b：只显示城市或比城市更小的地名（用户要求：不显示国家/地区层级）。
         # cities1000 数据本身即城市/城镇/村庄级，取其名（中文别名优先）即可；
         # admin1/国家层级一律不再输出，争议表述映射只在城市名命中时仍有意义。
         alias = self._alias_of(c["geoname_id"])
         name = localized_name(alias or c["ascii_name"] or c["name"] or "")
-        s = name
-        # 距离过远（>5km）时标注，提示仅为最近参考
-        # （0.7.8d：50→5km。自动地名取"最近地理条目"，照片可能在名字所在
-        # 位置数公里外拍摄——如城区内取到 1~2km 外的村镇条目，需要提示）
+        # 0.7.9d 方案 B（用户要求）：超过 50 公里的「就近参考」地名不再显示——
+        # 海上/偏远地带取到上百公里外的他国城镇纯属误导。
+        if dist_km and dist_km > 50.0:
+            return None
+        # 5~50 公里仍是「就近参考」，保留距离提示
+        # （0.7.9d：显示格式由「地点 · 约Xkm」改为「距 地点 X公里」）
         if dist_km and dist_km > 5:
-            s += f" · 约{dist_km:.0f}km"
-        return s
+            return f"距 {name} {dist_km:.0f}公里"
+        return name
 
     def _alias_of(self, geoname_id) -> str | None:
         if geoname_id is None:
@@ -211,6 +274,12 @@ class GeoCoder:
             return None
         like = f"%{q}%"
         pts: list[tuple[float, float]] = []
+
+        # 0) 南海诸岛区域名（0.7.9d）：不在 GeoNames，直接用内置区域盒；
+        #    四大群岛加少量 padding 保证周边照片都能命中
+        for rname, (s, n, w, e) in _SEA_REGIONS:
+            if q == rname or q in (rname[:-2],):
+                return (s - 0.2, n + 0.2, w - 0.2, e + 0.2)
 
         # 1) 城市/景点别名（精确优先，再模糊）
         rows = self._q(

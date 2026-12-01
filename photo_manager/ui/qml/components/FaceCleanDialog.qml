@@ -318,6 +318,9 @@ Dialog {
                     RowLayout {
                         anchors.fill: parent
                         anchors.margins: 6
+                        /* 0.7.9a：右缘留出竖向滚动条厚度（12px）——此前 6px，
+                           「隐藏/删除标签」按钮右半被滚动条盖住 */
+                        anchors.rightMargin: 16
                         spacing: Theme.spacingMedium
 
                         /* 勾选指示器 */

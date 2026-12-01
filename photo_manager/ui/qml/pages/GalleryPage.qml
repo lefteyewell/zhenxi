@@ -121,6 +121,32 @@ Item {
     property string _filterCoords: "[]"   // 球面聚合点：整组坐标 JSON
     property int backTarget: 0
 
+    /* 0.7.9a：导航历史快照——main.qml 的 navPush/navBack 维护栈，任何筛选
+       视图进入前先 snapshot() 记录当前状态，返回时 restoreSnapshot() 整体
+       还原（模式/过滤值/总数/标题），「返回」回到上一状态而非按入口类型
+       硬编码的 backTarget（backTarget 保留作栈空兜底）。 */
+    function snapshot() {
+        return { mode: root._mode, value: root._filterValue,
+                 lat: root._filterLat, lon: root._filterLon,
+                 coords: root._filterCoords, eventId: root.currentEventId,
+                 total: root.totalCount, title: root.pageTitle,
+                 stackMode: root.stackMode }
+    }
+
+    function restoreSnapshot(s) {
+        _mode = s.mode
+        _filterValue = s.value
+        _filterLat = s.lat
+        _filterLon = s.lon
+        _filterCoords = s.coords
+        currentEventId = s.eventId
+        totalCount = s.total
+        stackMode = s.stackMode
+        pageTitle = s.title
+        _reset()
+        _fetchMore()
+    }
+
     /* 缩略图单元格尺寸：由 ThemeController.thumbSize 持久化控制（ACDsee 风格的可调缩略图） */
     property int cellSize: ThemeController ? ThemeController.thumbSize : 160
 
@@ -488,7 +514,7 @@ Item {
     }
 
     /* 球面地图点选专用：3 位精度（与地图聚合点一致）+ 返回地图页。
-       地点分类页仍走 loadLocation（2 位粗粒度），两者不可混用。 */
+       地点分类页走 loadLocation、地图点选走 loadMapLocation，二者 0.7.9 起后端口径完全一致（3 位格），仅入口/标题不同。 */
     function loadMapLocation(lat, lon) {
         root._setTitle("place", lat.toFixed(3) + ", " + lon.toFixed(3))
         _mode = "mapLocation"
@@ -1460,7 +1486,7 @@ Item {
 
             PMButton {
                 objectName: "galleryBackBtn"
-                tooltip: I18n.tr("返回上一个浏览入口（事件/文件夹/人物/搜索结果等）")
+                tooltip: I18n.tr("返回上一个浏览状态（跳转前的页面与视图）")
                 text: I18n.tr("‹ 返回")
                 width: 68
                 height: 30

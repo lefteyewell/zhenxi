@@ -118,7 +118,9 @@ Rectangle {
             ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AsNeeded }
             delegate: ItemDelegate {
                 width: placeList.width
-                height: 46
+                height: 58
+                /* 0.7.9a：右缘留出竖向滚动条厚度（12px），地名/坐标不被盖 */
+                rightPadding: 16
                 onClicked: root.placeClicked(model.lat, model.lon, model.label)
                 contentItem: ColumnLayout {
                     spacing: 2
@@ -138,6 +140,15 @@ Rectangle {
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textDim
+                    }
+                    /* 0.7.9：标注显示 GPS 坐标（3 位，与聚合口径一致） */
+                    Text {
+                        Layout.fillWidth: true
+                        text: "GPS " + model.lat.toFixed(3) + ", " + model.lon.toFixed(3)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                        color: Theme.textDim
+                        opacity: 0.85
                     }
                 }
             }

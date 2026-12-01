@@ -35,16 +35,57 @@ Popup {
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
     width: 820
-    height: 640
+    /* 0.7.9b：高度自适应（上限 724，16 章目录 16×34px 可完整放下；
+       小屏时目录区自身可滚动） */
+    height: parent ? Math.max(560, Math.min(724, parent.height - 48)) : 640
     padding: 0
 
-    /* 0.7.3b：分章内容（字符串与旧版逐字一致，仅按章拆分数组化） */
+    /* 中文序号（目录按位置重编号用）：1→一 … 10→十 … 16→十六 */
+    function _zhNum(n) {
+        var d = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
+        if (n < 10) return d[n]
+        if (n === 10) return "十"
+        return "十" + d[n - 10]
+    }
+
+    /* 目录标题按位置重编号：剥掉键里原有的「X、」/「N. 」前缀，
+       按当前下标重算（键本体不动，不影响 I18n 查表） */
+    function _tocTitle(t, idx) {
+        var m = t.match(/^([一二三四五六七八九十]+、|\d+\.\s*)/)
+        if (!m) return t
+        var rest = t.substring(m[0].length)
+        return /^\d/.test(m[0]) ? (idx + 1) + ". " + rest
+                                : _zhNum(idx + 1) + "、" + rest
+    }
+
+    /* 0.7.3b：分章内容（字符串与旧版逐字一致，仅按章拆分数组化）。
+       0.7.9b：「运行环境与空间需求」移到第一章（用户要求：硬件需求排第一，
+       空间公式放最前）；目录序号由显示层按位置重算（键不动、不影响 I18n）。 */
     property var sections: [
+        { t: I18n.tr("十六、运行环境与空间需求"), h:
+              /* 0.7.9：硬件/空间要求与便携性说明 */
+              I18n.tr("<b>十六、运行环境与空间需求</b><br/>") +
+              I18n.tr("· <b>空间需求速算公式</b>：程序所在盘 ≈ <b>程序本体</b> + <b>照片张数 × 50~100KB</b> + <b>库数据库大小 × 备份份数</b><br/>") +
+              I18n.tr("　　程序本体：Windows 约 1.7GB ／ 麒麟约 1.6GB<br/>") +
+              I18n.tr("　　照片张数 × 50~100KB：缩略图等衍生品，与照片文件大小无关<br/>") +
+              I18n.tr("　　备份占用：库数据库大小 × 备份份数（默认 3，见 设置 → 库与备份）<br/>") +
+              I18n.tr("　　<b>程序本身不放在系统盘时，程序本身对系统盘占用几乎为 0</b>。<br/>") +
+              I18n.tr("　　示例：3 万张照片 ≈ 1.7GB + 1.5~3GB + 备份额外若干 → 预留 8GB 很宽裕。<br/>") +
+              I18n.tr("· <b>硬件要求</b>：普通多核 CPU、8GB 以上内存即可流畅使用；语义搜索、人脸识别等离线 AI 功能由随包模型在本机完成，<b>无需显卡、无需联网</b>（有独立显卡时部分分析更快，但没有也完全可用）。<br/>") +
+              I18n.tr("· <b>安装方式与系统盘</b>：绿色解压即用，无安装器，解压到哪个盘完全自选；不往系统目录写入任何文件（配置存注册表仅几 KB），<b>程序本身不放在系统盘时，程序本身对系统盘占用几乎为 0</b>。<br/>") +
+              I18n.tr("· <b>程序本体大小</b>：Windows 版解压后约 1.7GB，麒麟版约 1.6GB——其中离线模型约 790MB（语义搜索 Chinese-CLIP 约 727MB、人脸识别约 38MB、离线地名库 24MB），其余为运行时组件。<br/>") +
+              I18n.tr("· <b>数据增长（程序所在盘）</b>：数据库不是照片库，照片原图<b>不会被复制到数据库内</b>；程序目录的 data/ 只存衍生品——缩略图、人脸小头像、库数据库，按照片<b>数量</b>线性增长、与照片文件大小无关，每张约 50~100KB（一万张约 0.5~1GB，十万张约 5~10GB）。建议程序所在盘预留 3GB 起、大库酌情加大。<br/>") +
+              I18n.tr("· <b>照片库根目录的影响</b>（设置 → 照片库根目录）：只有设置了根目录<b>且勾选“导入时复制照片到照片库根目录”</b>，导入时不在任何根目录下的照片才会按“源文件夹名/子路径”<b>复制一份</b>存入根目录（该盘占用约增加照片原图总大小）；<b>否则不额外占用任何空间</b>。空间不足时可添加多个根目录（某个根满了自动改用其他有空间的根）或取消勾选该开关。导入前会自动检查照片库空间与数据库增长空间，不足时预警并暂停导入。<br/>") +
+              I18n.tr("· <b>备份占用</b>：每次正常退出会自动备份照片库数据库到 data/backups/，只保留最近 N 份（默认 3，见 设置 → 库与备份），更旧的自动删除。每份约为整个库数据库的大小，即备份最多占用库数据库 × N；库很大时可调小份数，或用菜单「备份到…」存到其他盘。<br/>") +
+              I18n.tr("· <b>搬到新位置</b>：磁盘空间不足时，完全退出软件后把整个程序文件夹复制/移动到新位置即可，data/（库、缩略图、备份）随目录一起走；只要照片本身不挪动，库内记录的绝对路径继续有效，首次启动一切照旧，<b>无需重新扫描</b>。搬完建议删除或改名旧目录（避免两份混淆），并把快捷方式指向新位置。")
+        },
         { t: I18n.tr("一、快速开始"), h:
-              I18n.tr("<b>一、快速开始（三步）</b><br/>") +
+              I18n.tr("<b>一、快速开始</b><br/>") +
               I18n.tr("1. 点菜单“<b>文件 → 添加照片文件夹…</b>”，选择存放照片的文件夹，稍等片刻；<br/>") +
               I18n.tr("2. 扫描完成后，中间区域会显示全部照片（按拍摄时间倒序）；<br/>") +
-              I18n.tr("3. 点击任意照片查看右侧详情；在顶部搜索框输入关键词即可筛选。<br/><br/>")
+              I18n.tr("3. 点击任意照片查看右侧详情；在顶部搜索框输入关键词即可筛选。<br/>") +
+              I18n.tr("4.（可选）在“<b>设置 → 照片库根目录</b>”添加照片集中保存盘并勾选“导入时复制照片到照片库根目录”：好处是新导入的照片会自动按“源文件夹名/子路径”归档复制进根目录——照片集中一处、便于备份与整理；支持添加多个根目录，某个根空间不足时自动改用其他有空间的根，多盘扩容无需操心。<br/>") +
+              I18n.tr("5. 对存储空间的影响：不勾选“导入时复制照片到照片库根目录”时照片留在原位置，任何盘都不多占；勾选后根目录所在盘会多出一份照片原图的占用，空间不够时添加新根目录或取消勾选即可。对系统空间的影响：程序绿色便携、不写系统目录，<b>程序本身不放在系统盘时，程序本身对系统盘占用几乎为 0</b>。<br/><br/>")
         },
         { t: I18n.tr("二、添加照片"), h:
               I18n.tr("<b>二、添加照片</b><br/>") +
@@ -179,8 +220,8 @@ Popup {
               I18n.tr("以上计算都在后台执行，完成后照片详情、搜索结果自动刷新。<br/><br/>") +
               I18n.tr("<b>照片库根目录、定时任务与常驻</b><br/>") +
               I18n.tr("· <b>照片库根目录</b>（设置 → 照片库根目录）：可添加多个文件夹作为照片库保存路径，列表显示每个根的剩余空间，★ 为默认根；<br/>") +
-              I18n.tr("· <b>自动复制入库</b>：开启后，导入/检查时不在任何照片库根目录下的照片会按") +
-              I18n.tr("「源文件夹名/子路径」整体复制入库（<b>只复制照片文件</b>，非图片一律不复制；") +
+              I18n.tr("· <b>导入时复制照片到照片库根目录</b>（设置 → 照片库根目录 勾选）：开启后，导入/检查时不在任何照片库根目录下的照片会按") +
+              I18n.tr("「源文件夹名/子路径」整体复制到根目录（<b>只复制照片文件</b>，非图片一律不复制；") +
               I18n.tr("源照片保持原样，已在库内的照片直接就地登记）；<b>某个根磁盘空间不足时，自动改用其他有空间的根</b>") +
               I18n.tr("（按文件大小预留 256MB 余量挑选）；<br/>") +
               I18n.tr("· <b>定时任务</b>：菜单栏「<b>定时任务</b>」独立设置——选择 关闭 / 仅一次 / 每日，") +
@@ -234,7 +275,7 @@ Popup {
               I18n.tr("· <b>大库不乱</b>：旧照片批量“作废”让主页只看当下（archived:yes 可回看）；“事件”页按天回忆；") +
               I18n.tr("主题照片放进相册随时放映；<br/>") +
               I18n.tr("· <b>设置技巧</b>：同一人被拆成几组 → 调低人脸聚类阈值；不同人被并成一组 → 调高（改完重跑人脸聚类）；") +
-              I18n.tr("睡前挂大库 → 分析并行度设为“全速”；开启“导入时复制入库”，手机照片一扫描自动按文件夹归档；<br/>") +
+              I18n.tr("睡前挂大库 → 分析并行度设为“全速”；勾选“导入时复制照片到照片库根目录”，手机照片一扫描自动按文件夹归档；<br/>") +
               I18n.tr("· <b>省心习惯</b>：升级软件前先备份；每月跑一次完整性校验。<br/><br/>")
         },
         { t: I18n.tr("十五、例外说明"), h:
@@ -248,47 +289,54 @@ Popup {
               I18n.tr("库记录的宽高、搜索、导出仍基于原图数据，不受影响。<br/>") +
               I18n.tr("· <b>极冷门格式依赖 ImageMagick</b>：PhotoCD/FLIF/BPG/JBIG 等需系统装有 ImageMagick 才能识别（FITS 已由内置解析器直接支持，HDR/EXR 多数环境可原生解码），") +
               I18n.tr("未装时这些文件会被跳过。<br/>")
-        },
-        { t: I18n.tr("十六、运行环境与空间需求"), h:
-              /* 0.7.9：硬件/空间要求与便携性说明 */
-              I18n.tr("<b>十六、运行环境与空间需求</b><br/>") +
-              I18n.tr("· <b>硬件要求</b>：普通多核 CPU、8GB 以上内存即可流畅使用；语义搜索、人脸识别等离线 AI 功能由随包模型在本机完成，<b>无需显卡、无需联网</b>（有独立显卡时部分分析更快，但没有也完全可用）。<br/>") +
-              I18n.tr("· <b>安装方式与系统盘</b>：绿色解压即用，无安装器，解压到哪个盘完全自选；不往系统目录写入任何文件（配置存注册表仅几 KB），<b>系统盘占用几乎为零</b>。<br/>") +
-              I18n.tr("· <b>程序本体大小</b>：Windows 版解压后约 1.7GB，麒麟版约 1.6GB——其中离线模型约 790MB（语义搜索 Chinese-CLIP 约 727MB、人脸识别约 38MB、离线地名库 24MB），其余为运行时组件。<br/>") +
-              I18n.tr("· <b>数据增长（程序所在盘）</b>：照片原图<b>不会被复制</b>，始终留在原位置；程序目录的 data/ 只存衍生品——缩略图、人脸小头像、库数据库，按照片<b>数量</b>线性增长、与照片文件大小无关，每张约 50~100KB（一万张约 0.5~1GB，十万张约 5~10GB）。建议程序所在盘预留 3GB 起、大库酌情加大。<br/>") +
-              I18n.tr("· <b>备份占用</b>：每次正常退出会自动备份照片库数据库到 data/backups/，只保留最近 N 份（默认 3，见 设置 → 库与备份），更旧的自动删除。每份约为整个库数据库的大小，即备份最多占用库数据库 × N；库很大时可调小份数，或用菜单「备份到…」存到其他盘。<br/>") +
-              I18n.tr("· <b>搬到新位置</b>：磁盘空间不足时，完全退出软件后把整个程序文件夹复制/移动到新位置即可，data/（库、缩略图、备份）随目录一起走；只要照片本身不挪动，库内记录的绝对路径继续有效，首次启动一切照旧，<b>无需重新扫描</b>。搬完建议删除或改名旧目录（避免两份混淆），并把快捷方式指向新位置。")
         }
     ]
 
     property int secIdx: 0
 
     /* 视觉优化（显示层拆分，字符串本体不动、I18n 仍按完整串查表）：
-       1) 去掉每章首个 <b>…</b> 标题行；2) 正文条目的「·」转为 1、2、3 序号。 */
+       去掉每章首个 <b>…</b> 标题行；「·」条目转 1、2、3 加粗序号；
+       0.7.9b：拆成块数组（每个编号条目一张卡片，方便阅读）。
+       块类型：item=编号条目卡片 / qa=问答卡片 / head=小节标题（无卡片）/ plain=普通行卡片 */
     readonly property string _secRaw: sections[secIdx].h
-    readonly property string secBody: {
+    readonly property var secBlocks: {
         var m = _secRaw.match(/^<b>[\s\S]*?<\/b>(?:<br\s*\/?>\s*)+/)
         var body = m ? _secRaw.substring(m[0].length) : _secRaw
         var parts = body.split(/<br\s*\/?>/i)
         var no = 0
-        var out = []
+        var blocks = []
         for (var i = 0; i < parts.length; i++) {
             var t = parts[i]
+            var core = t.replace(/[\s&#160;]+/g, "")
+            if (core.length === 0)
+                continue
             var lead = t.replace(/^[\s&#160;]+/, "")
+            var kind = "plain"
             if (lead.charAt(0) === "·") {
+                kind = "item"
                 no++
                 t = t.replace("·", "<b>" + no + "、</b>")
             } else if (/^\s*\d+[\.、]/.test(t)) {
-                /* 行首自带编号的行（如首章 1. 2. 3.）同样加粗序号 */
+                /* 行首自带编号的行（如首章 1. 2. 3.）加粗序号 */
+                kind = "item"
                 t = t.replace(/^(\s*)(\d+[\.、])/, "$1<b>$2</b>")
+            } else if (/^Q[:：]/.test(lead) || /^A[:：]/.test(lead)) {
+                kind = "qa"
+            } else if (/^<b>[\s\S]*<\/b>$/.test(lead)) {
+                kind = "head"
+            } else if (core.length <= 8 && lead.charAt(lead.length - 1) === "：") {
+                kind = "head"   /* 「说明：」这类引导行 */
+            } else if (blocks.length > 0) {
+                /* 续行（问答的补充行、长条目的换行）并入上一块 */
+                blocks[blocks.length - 1].html += "<br/>" + t
+                continue
             }
-            /* 显示层段间距：非空条目包成带 6px 上边距的段落（内容串不动，仅视觉） */
-            if (t.replace(/[\s&#160;]+/g, "").length > 0)
-                out.push('<p style="margin-top:6px;margin-bottom:0px">' + t + '</p>')
-            else
-                out.push(t)
+            blocks.push({ k: kind, html: t })
         }
-        return out.join("")
+        /* 0.7.9c：首章第一块是空间速算公式——标记为公式卡（主色描边突出） */
+        if (secIdx === 0 && blocks.length > 0 && blocks[0].k === "item")
+            blocks[0].k = "formula"
+        return blocks
     }
 
     contentItem: ColumnLayout {
@@ -376,7 +424,7 @@ Popup {
 
                     delegate: Item {
                         width: tocList.width
-                        height: 38
+                        height: 34
 
                         /* 选中浅主色底 / 悬停底 */
                         Rectangle {
@@ -405,7 +453,7 @@ Popup {
                             anchors.leftMargin: 16
                             anchors.rightMargin: 6
                             verticalAlignment: Text.AlignVCenter
-                            text: modelData.t
+                            text: root._tocTitle(modelData.t, index)
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.weight: tocList.currentIndex === index ? Font.DemiBold : Font.Normal
@@ -434,7 +482,8 @@ Popup {
                 }
             }
 
-            /* 右：当前章节正文（圆角卡片，纯正文；「·」条目显示层转序号，不含章标题/分隔线） */
+            /* 右：当前章节正文（0.7.9b：每个编号条目一张卡片，纯文本行为普通卡片，
+               小节标题行不加卡片；「·」条目显示层转序号，不含章标题/分隔线） */
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -445,35 +494,74 @@ Popup {
                     anchors.margins: Theme.spacingMedium
                     anchors.rightMargin: Theme.spacingTiny
                     clip: true
-                    contentHeight: bodyCard.height
+                    contentHeight: bodyCol.height + 36
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
 
-                    Rectangle {
-                        id: bodyCard
-                        width: bodyFlick.width
-                        height: bodyColumn.implicitHeight + 44
-                        radius: Theme.radiusMedium
-                        color: Theme.dark ? Qt.lighter(Theme.surface, 1.06) : Theme.surface
-                        border.color: Theme.divider
-                        border.width: 1
+                    Column {
+                        id: bodyCol
+                        x: 0
+                        y: 0
+                        width: bodyFlick.width - 12
+                        spacing: 8
 
-                        Column {
-                            id: bodyColumn
-                            x: 24
-                            y: 20
-                            width: parent.width - 48
-                            spacing: 14
+                        Repeater {
+                            model: root.secBlocks
 
-                            Text {
-                                width: parent.width
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                color: Theme.text
-                                lineHeight: 1.75
-                                wrapMode: Text.Wrap
-                                textFormat: Text.RichText
-                                text: root.secBody
+                            /* 单 delegate 内含 head/card 两个兄弟节点按块类型切换可见性——
+                               避免跨 Component 引用 delegate 属性的作用域陷阱 */
+                            delegate: Item {
+                                id: blk
+                                required property var modelData
+                                width: bodyCol.width
+                                height: blk.modelData.k === "head"
+                                        ? headT.implicitHeight + 6
+                                        : card.implicitHeight
+
+                                Text {
+                                    id: headT
+                                    visible: blk.modelData.k === "head"
+                                    width: parent.width
+                                    topPadding: 6
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: Theme.text
+                                    textFormat: Text.RichText
+                                    wrapMode: Text.Wrap
+                                    text: blk.modelData.k === "head"
+                                          ? blk.modelData.html : ""
+                                }
+
+                                Rectangle {
+                                    id: card
+                                    visible: blk.modelData.k !== "head"
+                                    width: parent.width
+                                    implicitHeight: cardText.implicitHeight + 24
+                                    radius: Theme.radiusSmall
+                                    /* 0.7.9c：公式卡主色描边 + 淡主色底，突出显示 */
+                                    color: blk.modelData.k === "formula"
+                                           ? Qt.alpha(Theme.primary, Theme.dark ? 0.14 : 0.07)
+                                           : (Theme.dark ? Qt.lighter(Theme.surface, 1.06) : Theme.surface)
+                                    border.color: blk.modelData.k === "formula"
+                                                  ? Qt.alpha(Theme.primary, 0.55) : Theme.divider
+                                    border.width: 1
+
+                                    Text {
+                                        id: cardText
+                                        x: 14
+                                        y: 12
+                                        width: parent.width - 28
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 13
+                                        color: Theme.text
+                                        lineHeight: 1.6
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.RichText
+                                        text: blk.modelData.k !== "head"
+                                              ? blk.modelData.html : ""
+                                    }
+                                }
                             }
                         }
                     }

@@ -213,7 +213,8 @@ Popup {
                         anchors.left: parent.left
                         anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 24
+                        /* 右侧留 28px：竖向滚动条厚 12px（0.7.9a 防遮挡） */
+                        width: parent.width - 28
                         elide: Text.ElideRight
                         text: (modelData.isDir ? I18n.tr("[目录] ") : "") + modelData.name
                         font.family: Theme.fontFamily

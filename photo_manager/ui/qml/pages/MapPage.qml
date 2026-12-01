@@ -180,6 +180,18 @@ Item {
         _recluster()
     }
 
+    /* 用户标注匹配：优先查聚合点成员格 keys（0.7.9d 跨格聚合后标注
+       可能落在任一成员格上），再退回代表格自身 */
+    function _keyLabel(p) {
+        if (p.keys && p.keys.length) {
+            for (var i = 0; i < p.keys.length; ++i) {
+                var l = _labels[p.keys[i][0].toFixed(3) + "," + p.keys[i][1].toFixed(3)]
+                if (l) return l
+            }
+        }
+        return _labels[p.lat.toFixed(3) + "," + p.lon.toFixed(3)] || ""
+    }
+
     /* 屏幕空间网格分桶： zoom 越大桶越小 → 放大后自动展开密集点 */
     function _recluster() {
         var w = mapCanvas.width, h = mapCanvas.height
@@ -196,15 +208,18 @@ Item {
             var b = buckets[key]
             if (!b) {
                 b = { sx: 0, sy: 0, n: 0, count: 0, lat: p.lat, lon: p.lon,
-                      label: _labels[p.lat.toFixed(3) + "," + p.lon.toFixed(3)] || p.autoName || "",
+                      label: _keyLabel(p) || p.autoName || "",
                       autoName: p.autoName || "",
                       members: [] }
                 buckets[key] = b
                 out.push(b)
             }
-            b.members.push({ lat: p.lat, lon: p.lon })
+            /* 成员 = 聚合簇全部成员格（跨格合并后点击/统计须覆盖整簇） */
+            var mems = (p.keys && p.keys.length) ? p.keys : [[p.lat, p.lon]]
+            for (var mi = 0; mi < mems.length; ++mi)
+                b.members.push({ lat: mems[mi][0], lon: mems[mi][1] })
             b.sx += xy.x; b.sy += xy.y; b.n += 1; b.count += p.count
-            var lab = _labels[p.lat.toFixed(3) + "," + p.lon.toFixed(3)]
+            var lab = _keyLabel(p)
             if (lab) b.label = lab
         }
         for (var j = 0; j < out.length; ++j) {
@@ -353,7 +368,7 @@ Item {
             _selRep = { lat: hit.lat, lon: hit.lon }
             selectedPlace = hit.label || hit.autoName
                     || hit.lat.toFixed(2) + "°, " + hit.lon.toFixed(2) + "°"
-            /* 选中点统计（0.7.8b）：整组成员的照片数 + 文件夹数 */
+            /* 选中点统计（0.7.8b）：整组成员的照片数 + 文件夹数；0.7.9 加 GPS */
             var coords = hit.members && hit.members.length
                     ? hit.members : [{ lat: hit.lat, lon: hit.lon }]
             var st = JSON.parse(LibraryBridge.mapCoordsStats(
@@ -361,7 +376,8 @@ Item {
             selectedStats = (st.photos !== undefined)
                     ? coords.length + I18n.tr(" 个地点 · ")
                       + st.photos + I18n.tr(" 张照片 · ") + st.folders
-                      + I18n.tr(" 个文件夹") : ""
+                      + I18n.tr(" 个文件夹") + " · "
+                      + hit.lat.toFixed(3) + ", " + hit.lon.toFixed(3) : ""
         } else {
             _selRep = null
             selectedPlace = ""
@@ -458,8 +474,10 @@ Item {
                     var ctx = getContext("2d")
                     ctx.reset()
                     ctx.clearRect(0, 0, width, height)
-                    if (_pts.length === 0) return
+                    /* 0.7.9a：经纬网格无条件绘制——麒麟版无 GPS 照片时整页空白
+                       （此前 if (_pts.length === 0) return 在画网格前返回） */
                     root._drawGraticule(ctx, width, height)
+                    if (_pts.length === 0) return
                     var maxC = 1
                     for (var m = 0; m < _clusters.length; ++m)
                         maxC = Math.max(maxC, _clusters[m].count)
@@ -489,6 +507,15 @@ Item {
                             ctx.fillText(c.label,
                                          c.x + r + 4,
                                          c.y + (c.members && c.members.length > 1 ? 10 : 4))
+                        }
+                        /* 0.7.9：选中点标注 GPS 坐标（3 位，与聚合口径一致） */
+                        if (isSel) {
+                            var _labDy = (c.members && c.members.length > 1) ? 10 : 4
+                            if (c.label) _labDy += 13
+                            ctx.font = "10px " + Theme.fontFamily
+                            ctx.fillStyle = Theme.textDim
+                            ctx.fillText(c.lat.toFixed(3) + ", " + c.lon.toFixed(3),
+                                         c.x + r + 4, c.y + _labDy)
                         }
                     }
                 }
