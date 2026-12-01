@@ -7,11 +7,12 @@
 #      只构建，产物在 Artifacts 下载（不发布）
 #
 # 前置条件（一次性人工操作）：
-#   在本仓库创建 tag models-v1 的 Release，上传三个文件（源码见 models/ 与 models/geo）：
+#   在本仓库创建 tag models-v1 的 Release，上传两个 CLIP 权重文件（源码见 models/clip）：
 #     - vit-b-16.img.fp32.onnx        CLIP 图像编码器（约 334MB）
 #     - vit-b-16.txt.fp32.onnx        CLIP 文本编码器（约 393MB）
-#     - geo.sqlite                    离线逆地理数据库（约 24MB，tools/build_geo.py 生成）
 #   三平台的构建都会从这里自动拉取并合并进安装包。
+#   geo.sqlite 不在此列：0.7.10 起随仓库分发（models/geo/geo.sqlite），
+#   构建直接取 checkout 内容，改库只需提交、无需再维护 Release 资产。
 #
 # 产物对应关系：
 #   windows  → PhotoManager-<版本>-win64.zip          （解压即用）
@@ -55,20 +56,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller==6.21.0
 
-      - name: 拉取离线模型（CLIP + geo）
+      - name: 拉取 CLIP 权重（geo.sqlite 用仓库自带版本）
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force models/clip, models/geo | Out-Null
-          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber
+          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber 'vit-b-16.img.fp32.onnx' 'vit-b-16.txt.fp32.onnx'
           Move-Item models-tmp/vit-b-16.img.fp32.onnx models/clip/
           Move-Item models-tmp/vit-b-16.txt.fp32.onnx models/clip/
-          Move-Item models-tmp/geo.sqlite models/geo/
           foreach ($f in @('models/clip/vit-b-16.img.fp32.onnx', 'models/clip/vit-b-16.txt.fp32.onnx')) {
             if ((Get-Item $f).Length -lt 300MB) { throw "模型文件过小，下载失败: $f" }
           }
-          if ((Get-Item models/geo/geo.sqlite).Length -lt 20MB) { throw 'geo.sqlite 过小，下载失败' }
+          if ((Get-Item models/geo/geo.sqlite).Length -lt 20MB) { throw 'geo.sqlite 缺失或过小（应随仓库分发）' }
           Get-ChildItem models/clip, models/geo | Select-Object Name, Length
 
       - name: PyInstaller 打包
@@ -130,18 +130,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller==6.21.0
 
-      - name: 拉取离线模型（CLIP + geo）
+      - name: 拉取 CLIP 权重（geo.sqlite 用仓库自带版本）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p models/clip models/geo
-          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber
+          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber 'vit-b-16.img.fp32.onnx' 'vit-b-16.txt.fp32.onnx'
           mv models-tmp/vit-b-16.img.fp32.onnx models/clip/
           mv models-tmp/vit-b-16.txt.fp32.onnx models/clip/
-          mv models-tmp/geo.sqlite models/geo/
           [ "$(stat -c%s models/clip/vit-b-16.img.fp32.onnx)" -gt 300000000 ] || { echo 'img.onnx 过小，下载失败'; exit 1; }
           [ "$(stat -c%s models/clip/vit-b-16.txt.fp32.onnx)" -gt 350000000 ] || { echo 'txt.onnx 过小，下载失败'; exit 1; }
-          [ "$(stat -c%s models/geo/geo.sqlite)" -gt 20000000 ] || { echo 'geo.sqlite 过小，下载失败'; exit 1; }
+          [ "$(stat -c%s models/geo/geo.sqlite)" -gt 20000000 ] || { echo 'geo.sqlite 缺失或过小（应随仓库分发）'; exit 1; }
           ls -l models/clip models/geo
 
       - name: PyInstaller 打包
@@ -188,18 +187,17 @@ jobs:
       # GitHub 无 aarch64/麒麟机器，用 QEMU 模拟（构建较慢，属正常现象）
       - uses: docker/setup-qemu-action@v3
 
-      - name: 拉取离线模型（CLIP + geo，挂载进容器）
+      - name: 拉取 CLIP 权重（geo.sqlite 用仓库自带版本，挂载进容器）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p models/clip models/geo
-          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber
+          gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber 'vit-b-16.img.fp32.onnx' 'vit-b-16.txt.fp32.onnx'
           mv models-tmp/vit-b-16.img.fp32.onnx models/clip/
           mv models-tmp/vit-b-16.txt.fp32.onnx models/clip/
-          mv models-tmp/geo.sqlite models/geo/
           [ "$(stat -c%s models/clip/vit-b-16.img.fp32.onnx)" -gt 300000000 ] || { echo 'img.onnx 过小，下载失败'; exit 1; }
           [ "$(stat -c%s models/clip/vit-b-16.txt.fp32.onnx)" -gt 350000000 ] || { echo 'txt.onnx 过小，下载失败'; exit 1; }
-          [ "$(stat -c%s models/geo/geo.sqlite)" -gt 20000000 ] || { echo 'geo.sqlite 过小，下载失败'; exit 1; }
+          [ "$(stat -c%s models/geo/geo.sqlite)" -gt 20000000 ] || { echo 'geo.sqlite 缺失或过小（应随仓库分发）'; exit 1; }
           ls -l models/clip models/geo
 
       # python:3.11-slim-bullseye = glibc 2.31（麒麟 V10 兼容）+ Python 3.11（PySide6 6.12 可用）
