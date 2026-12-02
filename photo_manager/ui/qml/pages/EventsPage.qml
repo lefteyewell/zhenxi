@@ -31,7 +31,8 @@ Item {
 
     ListModel { id: eventsModel }
 
-    /* 0.5.36：排序（0=日期新→旧，后端默认序；1=照片数多→少；2=名称） */
+    /* 0.5.36：排序（0=日期新→旧，后端默认序；1=照片数多→少；2=名称）。
+       0.7.11：3=日期旧→新；4=照片数少→多；5=名称 Z→A（正反向配对） */
     property int sortMode: 0
 
     function refresh() {
@@ -43,6 +44,18 @@ Item {
             arr = arr.slice().sort(function (a, b) {
                 return String(a.title || a.startAt || "").localeCompare(
                        String(b.title || b.startAt || ""), "zh")
+            })
+        else if (root.sortMode === 3)
+            arr = arr.slice().sort(function (a, b) {
+                return String(a.startAt || "").localeCompare(
+                       String(b.startAt || ""))
+            })
+        else if (root.sortMode === 4)
+            arr = arr.slice().sort(function (a, b) { return (a.photoCount || 0) - (b.photoCount || 0) })
+        else if (root.sortMode === 5)
+            arr = arr.slice().sort(function (a, b) {
+                return String(b.title || b.startAt || "").localeCompare(
+                       String(a.title || a.startAt || ""), "zh")
             })
         for (var i = 0; i < arr.length; ++i) {
             var it = arr[i]
@@ -83,10 +96,16 @@ Item {
                     popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
                     MenuItem { text: I18n.tr("按日期（新→旧）"); checkable: true; checked: root.sortMode === 0
                                onTriggered: { root.sortMode = 0; root.refresh() } }
+                    MenuItem { text: I18n.tr("按日期（旧→新）"); checkable: true; checked: root.sortMode === 3
+                               onTriggered: { root.sortMode = 3; root.refresh() } }
                     MenuItem { text: I18n.tr("按照片数（多→少）"); checkable: true; checked: root.sortMode === 1
                                onTriggered: { root.sortMode = 1; root.refresh() } }
+                    MenuItem { text: I18n.tr("按照片数（少→多）"); checkable: true; checked: root.sortMode === 4
+                               onTriggered: { root.sortMode = 4; root.refresh() } }
                     MenuItem { text: I18n.tr("按名称（A→Z）"); checkable: true; checked: root.sortMode === 2
                                onTriggered: { root.sortMode = 2; root.refresh() } }
+                    MenuItem { text: I18n.tr("按名称（Z→A）"); checkable: true; checked: root.sortMode === 5
+                               onTriggered: { root.sortMode = 5; root.refresh() } }
                 }
                 onClicked: eventSortMenu.popup(this, 0, height + 2)
             }

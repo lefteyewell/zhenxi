@@ -223,15 +223,21 @@ class LibraryBridge(QObject):
         self._gallery_sort = self._load_gallery_sort()
         self.photosChanged.connect(self._invalidate_dir_caches)
 
-    # 图库排序键 → ORDER BY 子句（白名单，防注入；键不合法一律回退默认）
+    # 图库排序键 → ORDER BY 子句（白名单，防注入；键不合法一律回退默认）。
+    # 0.7.11：数值/时间/字母序全部配对正反方向
     GALLERY_SORTS: dict[str, str] = {
         "time_desc": "sort_key DESC, id DESC",      # 拍摄时间 新→旧（默认）
         "time_asc": "sort_key ASC, id ASC",         # 拍摄时间 旧→新
         "name": "file_name COLLATE NOCASE ASC, id ASC",          # 文件名 A→Z
-        "folder": "file_path COLLATE NOCASE ASC, sort_key DESC",  # 文件夹/路径
-        "camera": "camera_model COLLATE NOCASE ASC, sort_key DESC",  # 相机型号
+        "name_desc": "file_name COLLATE NOCASE DESC, id DESC",   # 文件名 Z→A
+        "folder": "file_path COLLATE NOCASE ASC, sort_key DESC",  # 文件夹/路径 A→Z
+        "folder_desc": "file_path COLLATE NOCASE DESC, sort_key ASC",  # 文件夹/路径 Z→A
+        "camera": "camera_model COLLATE NOCASE ASC, sort_key DESC",  # 相机型号 A→Z
+        "camera_desc": "camera_model COLLATE NOCASE DESC, sort_key ASC",  # 相机型号 Z→A
         "rating": "rating DESC, sort_key DESC, id DESC",          # 评级 高→低
+        "rating_asc": "rating ASC, sort_key ASC, id ASC",         # 评级 低→高
         "size": "file_size DESC, id DESC",          # 文件大小 大→小
+        "size_asc": "file_size ASC, id ASC",        # 文件大小 小→大
     }
 
     def _load_gallery_sort(self) -> str:
@@ -1764,12 +1770,25 @@ class LibraryBridge(QObject):
             if q and q not in name.lower():
                 continue
             # 统一 (排序键, pid, name) 三元组——下游解包取 pid/name，
-            # 排序只看键（数量序：-张数→pid；名称序：自然数键）
-            if int(sort) == 1:
+            # 排序只看键（数量序：-张数→pid；名称序：自然数键）。
+            # 0.7.11：2=数量少→多；3=名称 Z→A（同名键 + reverse=True，见下）；
+            # 4/5=模糊指数 高→低/低→高（blurIdx=人物人脸平均模糊评分，
+            # 未评分的固定排最后）
+            if int(sort) == 1 or int(sort) == 3:
                 entries.append((_nat_key(name.lower()), pid, name))
+            elif int(sort) == 2:
+                entries.append(((counts.get(pid, 0), pid), pid, name))
+            elif int(sort) in (4, 5):
+                b = blurs.get(pid)
+                # 未评分（None）固定排最后；desc 取 -b、asc 取 b
+                if b is None:
+                    entries.append(((1, 0.0, pid), pid, name))
+                else:
+                    entries.append(((0, b if int(sort) == 5 else -b, pid),
+                                    pid, name))
             else:
                 entries.append(((-counts.get(pid, 0), pid), pid, name))
-        entries.sort(key=lambda e: e[0])
+        entries.sort(key=lambda e: e[0], reverse=(int(sort) == 3))
         unseen = conn.execute(
             "SELECT COUNT(DISTINCT photo_id) FROM faces"
             " WHERE (person_id IS NULL OR person_id='') AND hidden=0"
@@ -5219,6 +5238,15 @@ class LibraryBridge(QObject):
                 )
             else:
                 self._finish(_tr("场景建议不可用：{p1}").format(p1=stats.get('reason', 'unknown')))
+        elif kind == "stacks":
+            self._finish(
+                _tr("照片堆叠完成：{p1} 个栈，").format(p1=stats.get('stacks', 0))
+                + _tr("包含 {p1} 张照片").format(p1=stats.get('photos', 0))
+            )
+            if stats.get("stacks", 0) > 0:
+                # 0.5.32：检测出栈后通知 QML 自动切到堆叠视图（Toast 由 _finish 已发一条，
+                # QML 侧会再发一条切换提示覆盖）
+                self.stacksDetected.emit(int(stats["stacks"]))
 
     @Slot(int, result=str)
     def runFaces(self, limit: int = 0) -> str:
@@ -6242,21 +6270,25 @@ class LibraryBridge(QObject):
     # ---------- 照片堆叠（Stacks） ----------
     @Slot(result=str)
     def detectStacks(self) -> str:
-        """重建照片堆叠（连拍/双格式），不删不改原图。返回统计文案。"""
+        """重建照片堆叠（连拍/双格式），不删不改原图。
+        0.7.10：改走 _spawn 后台线程 + 独立连接——原实现在 UI 线程同步执行，
+        与其他后台分析任务抢 SQLite 写锁，弱机（麒麟 aarch64）上报
+        database is locked；且全库重建会长时间冻结界面。"""
         from photo_manager.core import stacks as stacks_mod
-        try:
-            stats = stacks_mod.detect_stacks(self.db)
-            self._finish(_tr("照片堆叠完成：{p1} 个栈，").format(p1=stats['stacks'])
-+                          _tr("包含 {p1} 张照片").format(p1=stats['photos']))
-            if stats.get("stacks", 0) > 0:
-                # 0.5.32：检测出栈后通知 QML 自动切到堆叠视图（Toast 由 _finish 已发一条，
-                # QML 侧会再发一条切换提示覆盖）
-                self.stacksDetected.emit(int(stats["stacks"]))
-            return f"stacks={stats['stacks']} photos={stats['photos']}"
-        except Exception as e:
-            log.error("detectStacks 失败：%s", e)
-            self._finish(_tr("照片堆叠失败：{p1}").format(p1=e))
-            return "error"
+        import sqlite3 as _sqlite3
+
+        def task():
+            # 后台线程禁用共享连接：独立 connect（WAL 下读不阻塞，
+            # busy_timeout 加大以容忍其他后台任务的写事务高峰）
+            conn = _sqlite3.connect(self.db.path, timeout=30)
+            try:
+                conn.execute("PRAGMA busy_timeout=30000")
+                return stacks_mod.rebuild_stacks(conn)
+            finally:
+                conn.close()
+
+        self._spawn("stacks", "照片堆叠", task)
+        return ""
 
     @Slot(int, int, result="QVariant")
     def galleryStacks(self, offset: int = 0, limit: int = 500) -> list[dict]:

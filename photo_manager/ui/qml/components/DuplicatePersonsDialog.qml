@@ -341,6 +341,8 @@ Dialog {
                     color: Theme.surface
                     border.width: 1
                     border.color: Theme.divider
+                    /* 0.7.11：防行内容溢出画出列表边界（被滚动条/容器边框盖） */
+                    clip: true
 
                     RowLayout {
                         anchors.fill: parent
@@ -348,7 +350,11 @@ Dialog {
                         /* 0.7.8c：右边距让开常驻滚动条（PMScrollBar 厚 12px）——
                            此前合并/忽略按钮右缘被滚动条盖住 */
                         anchors.rightMargin: Theme.spacingMedium + 14
-                        spacing: Theme.spacingMedium
+                        /* 0.7.11：行内间距 16→8——此前 7×16=112px 间距叠加固定
+                           宽度内容（双头像+双名列+相似度+双按钮≈673px）超过
+                           行可用宽（720 弹窗下仅 626px），RowLayout 过约束把
+                           「合并→」挤出右缘、钻进滚动条与边框下面显示不全 */
+                        spacing: Theme.spacingSmall
 
                         /* 左侧人物头像（代表脸缓存裁剪，无需等 HQ） */
                         Rectangle {
@@ -375,7 +381,13 @@ Dialog {
                             }
                         }
                         Column {
-                            Layout.preferredWidth: pairList.width * 0.24
+                            /* 0.7.11：可压缩列——preferredWidth 0.24 仅是期望值，
+                               过约束时布局可压到 minimumWidth（64），名字靠
+                               ElideMiddle 截断；此前列 implicitWidth=文本全宽
+                               不可压缩，是溢出的主因 */
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: pairList.width * 0.26
+                            Layout.minimumWidth: 64
                             Text {
                                 width: parent.width
                                 text: model.aName
@@ -425,7 +437,9 @@ Dialog {
                             }
                         }
                         Column {
-                            Layout.preferredWidth: pairList.width * 0.24
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: pairList.width * 0.26
+                            Layout.minimumWidth: 64
                             Text {
                                 width: parent.width
                                 text: model.bName
@@ -443,12 +457,17 @@ Dialog {
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
+                        /* 0.7.11：删除原 fillWidth 占位——列已是 fillWidth，
+                           占位会与两列均分剩余宽，名字列反而变窄 */
                         PMButton {
                             objectName: "dupMergeBtn"
                             text: I18n.tr("合并 →")
-                            width: 84
                             height: 30
+                            /* 0.7.11：RowLayout 接管子项 width（width: 84 无效），
+                               改用 preferred+minimum 双保险——过约束时不被压缩
+                               （否则显示不全），平时恢复设计宽度 84 */
+                            Layout.preferredWidth: 84
+                            Layout.minimumWidth: 84
                             tooltip: I18n.tr("把左侧人物并入右侧（已命名或照片数多的一方，保留该方名称）")
                             onClicked: {
                                 var n = LibraryBridge.mergePersons(model.a, model.b)
@@ -479,8 +498,9 @@ Dialog {
                         PMButton {
                             objectName: "dupIgnoreBtn"
                             text: I18n.tr("忽略")
-                            width: 64
                             height: 30
+                            Layout.preferredWidth: 64
+                            Layout.minimumWidth: 64
                             tooltip: I18n.tr("不再提示这一对（重新扫描也会跳过）")
                             onClicked: {
                                 LibraryBridge.dupIgnore(model.a, model.b)

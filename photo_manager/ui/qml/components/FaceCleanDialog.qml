@@ -53,7 +53,8 @@ Dialog {
     property real threshold: 60
     property int faceCount: 0
     property bool confirmPurge: false
-    /* 0.5.41：列表排序（0=模糊指数高→低；1=照片名；2=人物名） */
+    /* 0.5.41：列表排序（0=模糊指数高→低；1=照片名；2=人物名）。
+       0.7.11：3=模糊指数低→高；4=照片名 Z→A；5=人物名 Z→A（正反向配对） */
     property int sortMode: 0
     /* 0.5.52：多选勾选的 faceId 集合（数组须整体替换以触发绑定，禁止 push/splice） */
     property var checkedFaceIds: []
@@ -95,10 +96,24 @@ Dialog {
             arr = arr.slice().sort(function (a, b) {
                 return String(a.photoId).localeCompare(String(b.photoId), "zh")
             })
+        else if (root.sortMode === 4)
+            arr = arr.slice().sort(function (a, b) {
+                return String(b.photoId).localeCompare(String(a.photoId), "zh")
+            })
         else if (root.sortMode === 2)
             arr = arr.slice().sort(function (a, b) {
                 return String(a.personName || a.name || "").localeCompare(
                        String(b.personName || b.name || ""), "zh")
+            })
+        else if (root.sortMode === 5)
+            arr = arr.slice().sort(function (a, b) {
+                return String(b.personName || b.name || "").localeCompare(
+                       String(a.personName || a.name || ""), "zh")
+            })
+        else if (root.sortMode === 3)
+            arr = arr.slice().sort(function (a, b) {
+                return (a.blurIdx !== undefined ? a.blurIdx : -1)
+                     - (b.blurIdx !== undefined ? b.blurIdx : -1)
             })
         /* sortMode===0：保持后端 blur DESC 默认序 */
         faceModel.clear()
@@ -220,10 +235,16 @@ Dialog {
                     popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
                     MenuItem { text: I18n.tr("按模糊指数（高→低）"); checkable: true; checked: root.sortMode === 0
                                onTriggered: { root.sortMode = 0; root.refresh() } }
+                    MenuItem { text: I18n.tr("按模糊指数（低→高）"); checkable: true; checked: root.sortMode === 3
+                               onTriggered: { root.sortMode = 3; root.refresh() } }
                     MenuItem { text: I18n.tr("按照片名（A→Z）"); checkable: true; checked: root.sortMode === 1
                                onTriggered: { root.sortMode = 1; root.refresh() } }
+                    MenuItem { text: I18n.tr("按照片名（Z→A）"); checkable: true; checked: root.sortMode === 4
+                               onTriggered: { root.sortMode = 4; root.refresh() } }
                     MenuItem { text: I18n.tr("按人物（A→Z）"); checkable: true; checked: root.sortMode === 2
                                onTriggered: { root.sortMode = 2; root.refresh() } }
+                    MenuItem { text: I18n.tr("按人物（Z→A）"); checkable: true; checked: root.sortMode === 5
+                               onTriggered: { root.sortMode = 5; root.refresh() } }
                 }
                 onClicked: faceCleanSortMenu.popup(this, 0, height + 2)
             }

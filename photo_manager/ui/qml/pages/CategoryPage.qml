@@ -51,8 +51,23 @@ Item {
     /* 0.5.36：列表排序（0=数量多→少；1=名称 A→Z）。
        0.5.67：①"按数量"此前只是后端默认序（按人物 id），并非数量序——显式
        按 photoCount 降序；②名称排序改自然数序（人物1、人物2…人物10、
-       人物100，而不是 字符串序 的 人物1、人物10、人物100）。 */
+       人物100，而不是 字符串序 的 人物1、人物10、人物100）。
+       0.7.11：2=数量少→多；3=名称 Z→A；4/5=模糊指数 高→低 / 低→高（仅
+       人物——blurIdx=人物全部人脸的平均模糊评分，bridge 分页内排序） */
     property int sortMode: 0
+
+    /* 0.7.11：人物卡片拖动圈选（与图库 0.5.30 同款交互）——按下拖动超 8px
+       出橡皮筋，松手把框住的人物并入已选；Ctrl/Shift+拖动=在原选择上追加；
+       单击（未拖出圈选）仍走打开人物/勾选。手势状态放根部（同图库：放
+       MouseArea 上会变成合成子类，破坏 gui_check 的 className 精确匹配） */
+    property bool _rubberActive: false
+    property point _rubberStart
+    property point _rubberCur
+    property string _rubberMode: "replace"
+    property var _rubberBaseSel: []
+    property point _pressPos
+    property bool _cellLeftPressed: false
+    property bool _suppressClick: false
 
     function _naturalCompare(a, b) {
         var ra = String(a).split(/(\d+)/)
@@ -76,6 +91,19 @@ Item {
                     String(a.name || a.cameraModel || ""),
                     String(b.name || b.cameraModel || ""))
             })
+        if (root.sortMode === 3)
+            return arr.slice().sort(function (a, b) {
+                return root._naturalCompare(
+                    String(b.name || b.cameraModel || ""),
+                    String(a.name || a.cameraModel || ""))
+            })
+        if (root.sortMode === 2)
+            return arr.slice().sort(function (a, b) {
+                var d = (a.photoCount || 0) - (b.photoCount || 0)
+                return d !== 0 ? d : root._naturalCompare(
+                    String(a.name || a.cameraModel || ""),
+                    String(b.name || b.cameraModel || ""))
+            })
         if (root.sortMode === 0)
             return arr.slice().sort(function (a, b) {
                 var d = (b.photoCount || 0) - (a.photoCount || 0)
@@ -83,6 +111,7 @@ Item {
                     String(a.name || a.cameraModel || ""),
                     String(b.name || b.cameraModel || ""))
             })
+        /* 4/5=模糊指数：人物路径在 bridge 分页内排序，此处不适用 */
         return arr
     }
 
@@ -108,6 +137,38 @@ Item {
     function enterBatch() {
         _batchMode = !_batchMode
         if (!_batchMode) selectedIds = []
+        updateBatchBar()
+    }
+
+    /* 0.7.11：拖动圈选结束——按圈选矩形命中人物格（网格等距，索引可反算）。
+       replace=普通拖动（清空后选框住的）；add=Ctrl/Shift+拖动（在原选择上追加）。
+       圈选命中即自动进入选择模式（批量条/已选面板随 _batchMode 出现）。 */
+    function _finishRubber() {
+        var pitch = gridView.cellWidth
+        var rowH = gridView.cellHeight
+        var cols = Math.max(1, Math.floor(gridView.width / pitch))
+        var x1 = Math.min(_rubberStart.x, _rubberCur.x) + gridView.contentX
+        var x2 = Math.max(_rubberStart.x, _rubberCur.x) + gridView.contentX
+        var y1 = Math.min(_rubberStart.y, _rubberCur.y) + gridView.contentY
+        var y2 = Math.max(_rubberStart.y, _rubberCur.y) + gridView.contentY
+        var c1 = Math.max(0, Math.floor(x1 / pitch))
+        var c2 = Math.floor(x2 / pitch)
+        var r1 = Math.max(0, Math.floor(y1 / rowH))
+        var r2 = Math.floor(y2 / rowH)
+        var sel = (_rubberMode === "add") ? _rubberBaseSel.slice() : []
+        for (var r = r1; r <= r2; ++r) {
+            for (var c = c1; c <= c2; ++c) {
+                var idx = r * cols + c
+                if (idx >= itemsModel.count)
+                    break
+                var pid = itemsModel.get(idx).id
+                if (sel.indexOf(pid) < 0)
+                    sel.push(pid)
+            }
+        }
+        if (sel.length > 0 && !_batchMode)
+            _batchMode = true
+        selectedIds = sel
         updateBatchBar()
     }
 
@@ -279,8 +340,19 @@ Item {
                     popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
                     MenuItem { text: I18n.tr("按数量（多→少）"); checkable: true; checked: root.sortMode === 0
                                onTriggered: { root.sortMode = 0; root.refresh() } }
+                    MenuItem { text: I18n.tr("按数量（少→多）"); checkable: true; checked: root.sortMode === 2
+                               onTriggered: { root.sortMode = 2; root.refresh() } }
                     MenuItem { text: I18n.tr("按名称（A→Z）"); checkable: true; checked: root.sortMode === 1
                                onTriggered: { root.sortMode = 1; root.refresh() } }
+                    MenuItem { text: I18n.tr("按名称（Z→A）"); checkable: true; checked: root.sortMode === 3
+                               onTriggered: { root.sortMode = 3; root.refresh() } }
+                    /* 0.7.11：模糊指数=人物全部人脸的平均模糊评分（仅人物页） */
+                    MenuItem { text: I18n.tr("按模糊指数（高→低）"); checkable: true; checked: root.sortMode === 4
+                               visible: kind === "people"
+                               onTriggered: { root.sortMode = 4; root.refresh() } }
+                    MenuItem { text: I18n.tr("按模糊指数（低→高）"); checkable: true; checked: root.sortMode === 5
+                               visible: kind === "people"
+                               onTriggered: { root.sortMode = 5; root.refresh() } }
                 }
             }
             /* 0.6.29：人物页操作按钮合并到顶栏一行（真机反馈第二行批量条
@@ -647,6 +719,71 @@ Item {
                 ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
                 model: itemsModel
 
+                /* 0.7.11：空白处起圈选 / 单击取消已选（与图库 0.5.67 同款）。
+                   z:-1 压到 delegate 之下——否则会盖住人物卡片吞掉单击 */
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    preventStealing: true
+                    acceptedButtons: Qt.LeftButton
+                    onPressed: (mouse) => {
+                        root._pressPos = mapToItem(gridView, mouse.x, mouse.y)
+                        root._cellLeftPressed = true
+                        root._suppressClick = false
+                        root._rubberBaseSel = root.selectedIds.slice()
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                            return
+                        var p = mapToItem(gridView, mouse.x, mouse.y)
+                        var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                        if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                            root._rubberActive = true
+                            root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                               ? "add" : "replace"
+                            root._rubberStart = root._pressPos
+                        }
+                        if (root._rubberActive)
+                            root._rubberCur = p
+                    }
+                    onReleased: (mouse) => {
+                        if (root._rubberActive) {
+                            root._finishRubber()
+                            root._rubberActive = false
+                            root._cellLeftPressed = false
+                            mouse.accepted = true
+                        }
+                    }
+                    onClicked: {
+                        /* 空白处单击（未拖出圈选）= 清空已选人物 */
+                        if (root._suppressClick) {
+                            root._suppressClick = false
+                            return
+                        }
+                        root.selectedIds = []
+                        root.updateBatchBar()
+                    }
+                }
+
+                /* 拖动圈选矩形（0.7.11）：GridView 直接子项 = 视口覆盖层，不随内容滚动 */
+                Rectangle {
+                    id: pplRubber
+                    visible: root._rubberActive
+                    x: Math.min(root._rubberStart.x, root._rubberCur.x)
+                    y: Math.min(root._rubberStart.y, root._rubberCur.y)
+                    width: Math.abs(root._rubberCur.x - root._rubberStart.x)
+                    height: Math.abs(root._rubberCur.y - root._rubberStart.y)
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.primary
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.primary
+                        opacity: 0.15
+                    }
+                }
+
                 delegate: Rectangle {
                     width: gridView.cellWidth
                     height: gridView.cellHeight
@@ -664,7 +801,7 @@ Item {
                     ToolTip.timeout: 4000
                     ToolTip.text: root._batchMode
                         ? I18n.tr("点击勾选 / 取消该人物")
-                        : I18n.tr("点击查看该人物的照片；悬停底部可重命名 / 合并")
+                        : I18n.tr("点击查看该人物的照片；拖动可框选多个人物；悬停底部可重命名 / 合并")
 
                     Rectangle {
                         id: gAvatar
@@ -759,7 +896,44 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        /* 0.7.11：圈选拖动激活期间阻止 GridView 抢占鼠标
+                           （否则拖出卡片后被视图滚动接管，圈选失效） */
+                        preventStealing: root._rubberActive
+                        onPressed: (mouse) => {
+                            root._pressPos = mapToItem(gridView, mouse.x, mouse.y)
+                            root._cellLeftPressed = true
+                            root._suppressClick = false
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                                return
+                            var p = mapToItem(gridView, mouse.x, mouse.y)
+                            var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                            if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                                root._rubberActive = true
+                                root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                                   ? "add" : "replace"
+                                root._rubberBaseSel = root.selectedIds.slice()
+                                root._rubberStart = root._pressPos
+                            }
+                            if (root._rubberActive)
+                                root._rubberCur = p
+                        }
+                        onReleased: (mouse) => {
+                            if (root._rubberActive) {
+                                root._finishRubber()
+                                root._rubberActive = false
+                                /* 圈选结束的 release 不再触发单击选择 */
+                                root._suppressClick = true
+                                root._cellLeftPressed = false
+                                mouse.accepted = true
+                            }
+                        }
                         onClicked: {
+                            if (root._suppressClick) {
+                                root._suppressClick = false
+                                return
+                            }
                             if (root._batchMode) { root.toggleSelect(model.id); return }
                             root._lastClickedId = model.id
                             gridView.currentIndex = index

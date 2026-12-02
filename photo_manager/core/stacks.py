@@ -88,7 +88,12 @@ def _area(r: dict) -> int:
 
 def detect_stacks(db: Database) -> dict:
     """清空旧栈并重建。返回统计。不改变任何照片文件。"""
-    conn = db.conn
+    return rebuild_stacks(db.conn)
+
+
+def rebuild_stacks(conn) -> dict:
+    """detect_stacks 的连接无关版本：供后台线程用独立连接调用
+    （后台线程禁用共享 sqlite 连接）。调用方负责关闭连接。"""
     conn.execute("UPDATE photos SET stack_id = NULL WHERE stack_id IS NOT NULL")
     conn.execute("DELETE FROM stacks")
 

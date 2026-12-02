@@ -28,7 +28,8 @@ Item {
 
     signal photoClicked(int photoId, var ids)
 
-    /* 0.5.36：分组排序（0=检测顺序；1=冗余张数多→少） */
+    /* 0.5.36：分组排序（0=检测顺序；1=冗余张数多→少）。
+       0.7.11：2=检测顺序倒序；3=冗余张数少→多（正反向配对） */
     property int sortMode: 0
 
     function refresh() {
@@ -38,6 +39,10 @@ Item {
         var arr = JSON.parse(LibraryBridge.duplicatesJson(6))
         if (root.sortMode === 1)
             arr = arr.slice().sort(function (a, b) { return (b.duplicates || 0) - (a.duplicates || 0) })
+        else if (root.sortMode === 3)
+            arr = arr.slice().sort(function (a, b) { return (a.duplicates || 0) - (b.duplicates || 0) })
+        else if (root.sortMode === 2)
+            arr = arr.slice().reverse()   /* 检测顺序倒序（默认序的反向） */
         dupCountText.text = arr.length + I18n.tr(" 组")
         for (var i = 0; i < arr.length; ++i)
             groupsModel.append({
@@ -84,10 +89,14 @@ Item {
                 Menu {
                     id: dupSortMenu
                     popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
-                    MenuItem { text: I18n.tr("检测顺序"); checkable: true; checked: root.sortMode === 0
+                    MenuItem { text: I18n.tr("检测顺序（先→后）"); checkable: true; checked: root.sortMode === 0
                                onTriggered: { root.sortMode = 0; root.refresh() } }
+                    MenuItem { text: I18n.tr("检测顺序（后→先）"); checkable: true; checked: root.sortMode === 2
+                               onTriggered: { root.sortMode = 2; root.refresh() } }
                     MenuItem { text: I18n.tr("按冗余张数（多→少）"); checkable: true; checked: root.sortMode === 1
                                onTriggered: { root.sortMode = 1; root.refresh() } }
+                    MenuItem { text: I18n.tr("按冗余张数（少→多）"); checkable: true; checked: root.sortMode === 3
+                               onTriggered: { root.sortMode = 3; root.refresh() } }
                 }
                 onClicked: dupSortMenu.popup(this, 0, height + 2)
             }

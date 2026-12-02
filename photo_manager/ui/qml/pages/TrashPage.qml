@@ -42,7 +42,8 @@ Item {
     ListModel { id: missingModel }
     ListModel { id: pendingModel }
 
-    /* 0.5.36：移出目录列表排序 */
+    /* 0.5.36：移出目录列表排序。
+       0.7.11：3=默认序倒序（移出时间 早→晚）；4=文件夹名 Z→A；5=照片数少→多 */
     property int trashSortMode: 0
 
     function toggle(arrProp, id) {
@@ -61,16 +62,57 @@ Item {
     }
     function clearSel(arrProp) { root[arrProp] = [] }
 
+    /* 0.7.11：拖动圈选（缺失 / 待删除两个列表共用一套手势状态，以
+       _rubberView 区分命中目标）。行高 56 + ListView spacing 等距，
+       行号可反算（整行全宽命中）；Ctrl/Shift+拖动=在原选择上追加。
+       手势状态放根部（同图库口径，避免 MouseArea 变合成子类）。 */
+    property var _rubberView: null
+    property bool _rubberActive: false
+    property point _rubberStart
+    property point _rubberCur
+    property string _rubberMode: "replace"
+    property var _rubberBaseSel: []
+    property point _pressPos
+    property bool _cellLeftPressed: false
+    property bool _suppressClick: false
+
+    function _finishRubber() {
+        var lv = root._rubberView
+        if (!lv) return
+        var selProp = (lv === missingListView) ? "selMissing" : "selPending"
+        var pitch = 56 + lv.spacing
+        var y1 = Math.min(root._rubberStart.y, root._rubberCur.y) + lv.contentY
+        var y2 = Math.max(root._rubberStart.y, root._rubberCur.y) + lv.contentY
+        var arr = (root._rubberMode === "add") ? root._rubberBaseSel.slice() : []
+        var r1 = Math.max(0, Math.floor(y1 / pitch))
+        var r2 = Math.min(lv.model.count - 1, Math.floor(y2 / pitch))
+        for (var r = r1; r <= r2; ++r) {
+            var id = lv.model.get(r).id
+            if (id !== undefined && arr.indexOf(id) < 0)
+                arr.push(id)
+        }
+        root[selProp] = arr
+    }
+
     function refresh() {
         trashModel.clear()
         var arr = LibraryBridge.movedOutList()
-        /* 0.5.36：移出目录列表排序（0=默认序；1=文件夹名；2=照片数多→少） */
+        /* 0.5.36：移出目录列表排序（0=默认序；1=文件夹名；2=照片数多→少）。
+           0.7.11：3=默认序倒序；4=文件夹名 Z→A；5=照片数少→多（正反向配对） */
         if (root.trashSortMode === 1)
             arr = arr.slice().sort(function (a, b) {
                 return String(a.folder || "").localeCompare(String(b.folder || ""))
             })
+        else if (root.trashSortMode === 4)
+            arr = arr.slice().sort(function (a, b) {
+                return String(b.folder || "").localeCompare(String(a.folder || ""))
+            })
         else if (root.trashSortMode === 2)
             arr = arr.slice().sort(function (a, b) { return (b.photoCount || 0) - (a.photoCount || 0) })
+        else if (root.trashSortMode === 5)
+            arr = arr.slice().sort(function (a, b) { return (a.photoCount || 0) - (b.photoCount || 0) })
+        else if (root.trashSortMode === 3)
+            arr = arr.slice().reverse()   /* 默认序（移出时间 新→旧）的反向 */
         for (var i = 0; i < arr.length; ++i) {
             var it = arr[i]
             trashModel.append({ folder: it.folder, photoCount: it.photoCount, movedAt: it.movedAt })
@@ -199,12 +241,18 @@ Item {
                         Menu {
                             id: trashSortMenu
                             popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
-                            MenuItem { text: I18n.tr("默认顺序"); checkable: true; checked: root.trashSortMode === 0
+                            MenuItem { text: I18n.tr("按移出时间（新→旧）"); checkable: true; checked: root.trashSortMode === 0
                                        onTriggered: { root.trashSortMode = 0; root.refresh() } }
+                            MenuItem { text: I18n.tr("按移出时间（旧→新）"); checkable: true; checked: root.trashSortMode === 3
+                                       onTriggered: { root.trashSortMode = 3; root.refresh() } }
                             MenuItem { text: I18n.tr("按文件夹名（A→Z）"); checkable: true; checked: root.trashSortMode === 1
                                        onTriggered: { root.trashSortMode = 1; root.refresh() } }
+                            MenuItem { text: I18n.tr("按文件夹名（Z→A）"); checkable: true; checked: root.trashSortMode === 4
+                                       onTriggered: { root.trashSortMode = 4; root.refresh() } }
                             MenuItem { text: I18n.tr("按照片数（多→少）"); checkable: true; checked: root.trashSortMode === 2
                                        onTriggered: { root.trashSortMode = 2; root.refresh() } }
+                            MenuItem { text: I18n.tr("按照片数（少→多）"); checkable: true; checked: root.trashSortMode === 5
+                                       onTriggered: { root.trashSortMode = 5; root.refresh() } }
                         }
                         onClicked: trashSortMenu.popup(this, 0, height + 2)
                     }
@@ -352,11 +400,120 @@ Item {
                     ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
                     model: missingModel
 
+                    /* 0.7.11：空白处起圈选 / 单击清空该列表已选。
+                       z:-1 压到 delegate 之下，否则会挡住行内勾选框 */
+                    MouseArea {
+                        anchors.fill: parent
+                        z: -1
+                        preventStealing: true
+                        acceptedButtons: Qt.LeftButton
+                        onPressed: (mouse) => {
+                            root._rubberView = missingListView
+                            root._pressPos = mapToItem(missingListView, mouse.x, mouse.y)
+                            root._cellLeftPressed = true
+                            root._suppressClick = false
+                            root._rubberBaseSel = root.selMissing.slice()
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                                return
+                            var p = mapToItem(missingListView, mouse.x, mouse.y)
+                            var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                            if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                                root._rubberActive = true
+                                root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                                   ? "add" : "replace"
+                                root._rubberStart = root._pressPos
+                            }
+                            if (root._rubberActive)
+                                root._rubberCur = p
+                        }
+                        onReleased: (mouse) => {
+                            if (root._rubberActive) {
+                                root._finishRubber()
+                                root._rubberActive = false
+                                root._cellLeftPressed = false
+                                mouse.accepted = true
+                            }
+                        }
+                        onClicked: {
+                            /* 空白处单击（未拖出圈选）= 清空缺失列表已选 */
+                            if (root._suppressClick) {
+                                root._suppressClick = false
+                                return
+                            }
+                            root.selMissing = []
+                        }
+                    }
+
+                    /* 拖动圈选矩形：ListView 直接子项 = 视口覆盖层，不随内容滚动 */
+                    Rectangle {
+                        visible: root._rubberActive && root._rubberView === missingListView
+                        x: Math.min(root._rubberStart.x, root._rubberCur.x)
+                        y: Math.min(root._rubberStart.y, root._rubberCur.y)
+                        width: Math.abs(root._rubberCur.x - root._rubberStart.x)
+                        height: Math.abs(root._rubberCur.y - root._rubberStart.y)
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.primary
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Theme.primary
+                            opacity: 0.15
+                        }
+                    }
+
                     delegate: Rectangle {
                         width: missingListView.width
                         height: 56
                         radius: Theme.radiusMedium
                         color: root.selMissing.indexOf(model.id) >= 0 ? Theme.surfaceAlt : "transparent"
+
+                        /* 0.7.11：整行可拖动圈选；单击（未拖出圈选）= 勾选/取消。
+                           声明在 RowLayout 之前（层级在下）——不挡勾选框与文字 */
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            preventStealing: root._rubberActive
+                            onPressed: (mouse) => {
+                                root._rubberView = missingListView
+                                root._pressPos = mapToItem(missingListView, mouse.x, mouse.y)
+                                root._cellLeftPressed = true
+                                root._suppressClick = false
+                                root._rubberBaseSel = root.selMissing.slice()
+                            }
+                            onPositionChanged: (mouse) => {
+                                if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                                    return
+                                var p = mapToItem(missingListView, mouse.x, mouse.y)
+                                var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                                if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                                    root._rubberActive = true
+                                    root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                                       ? "add" : "replace"
+                                    root._rubberStart = root._pressPos
+                                }
+                                if (root._rubberActive)
+                                    root._rubberCur = p
+                            }
+                            onReleased: (mouse) => {
+                                if (root._rubberActive) {
+                                    root._finishRubber()
+                                    root._rubberActive = false
+                                    root._suppressClick = true
+                                    root._cellLeftPressed = false
+                                    mouse.accepted = true
+                                }
+                            }
+                            onClicked: {
+                                if (root._suppressClick) {
+                                    root._suppressClick = false
+                                    return
+                                }
+                                root.toggle("selMissing", model.id)
+                            }
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -476,11 +633,118 @@ Item {
                     ScrollBar.vertical: PMScrollBar { policy: ScrollBar.AlwaysOn }
                     model: pendingModel
 
+                    /* 0.7.11：空白处起圈选 / 单击清空该列表已选（z:-1 同缺失列表） */
+                    MouseArea {
+                        anchors.fill: parent
+                        z: -1
+                        preventStealing: true
+                        acceptedButtons: Qt.LeftButton
+                        onPressed: (mouse) => {
+                            root._rubberView = pendingListView
+                            root._pressPos = mapToItem(pendingListView, mouse.x, mouse.y)
+                            root._cellLeftPressed = true
+                            root._suppressClick = false
+                            root._rubberBaseSel = root.selPending.slice()
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                                return
+                            var p = mapToItem(pendingListView, mouse.x, mouse.y)
+                            var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                            if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                                root._rubberActive = true
+                                root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                                   ? "add" : "replace"
+                                root._rubberStart = root._pressPos
+                            }
+                            if (root._rubberActive)
+                                root._rubberCur = p
+                        }
+                        onReleased: (mouse) => {
+                            if (root._rubberActive) {
+                                root._finishRubber()
+                                root._rubberActive = false
+                                root._cellLeftPressed = false
+                                mouse.accepted = true
+                            }
+                        }
+                        onClicked: {
+                            /* 空白处单击（未拖出圈选）= 清空待删除列表已选 */
+                            if (root._suppressClick) {
+                                root._suppressClick = false
+                                return
+                            }
+                            root.selPending = []
+                        }
+                    }
+
+                    /* 拖动圈选矩形：不随内容滚动 */
+                    Rectangle {
+                        visible: root._rubberActive && root._rubberView === pendingListView
+                        x: Math.min(root._rubberStart.x, root._rubberCur.x)
+                        y: Math.min(root._rubberStart.y, root._rubberCur.y)
+                        width: Math.abs(root._rubberCur.x - root._rubberStart.x)
+                        height: Math.abs(root._rubberCur.y - root._rubberStart.y)
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.primary
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Theme.primary
+                            opacity: 0.15
+                        }
+                    }
+
                     delegate: Rectangle {
                         width: pendingListView.width
                         height: 56
                         radius: Theme.radiusMedium
                         color: root.selPending.indexOf(model.id) >= 0 ? Theme.surfaceAlt : "transparent"
+
+                        /* 0.7.11：整行可拖动圈选；单击（未拖出圈选）= 勾选/取消 */
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            preventStealing: root._rubberActive
+                            onPressed: (mouse) => {
+                                root._rubberView = pendingListView
+                                root._pressPos = mapToItem(pendingListView, mouse.x, mouse.y)
+                                root._cellLeftPressed = true
+                                root._suppressClick = false
+                                root._rubberBaseSel = root.selPending.slice()
+                            }
+                            onPositionChanged: (mouse) => {
+                                if (!root._cellLeftPressed || !(mouse.buttons & Qt.LeftButton))
+                                    return
+                                var p = mapToItem(pendingListView, mouse.x, mouse.y)
+                                var dx = p.x - root._pressPos.x, dy = p.y - root._pressPos.y
+                                if (!root._rubberActive && dx * dx + dy * dy > 64) {
+                                    root._rubberActive = true
+                                    root._rubberMode = (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                                                       ? "add" : "replace"
+                                    root._rubberStart = root._pressPos
+                                }
+                                if (root._rubberActive)
+                                    root._rubberCur = p
+                            }
+                            onReleased: (mouse) => {
+                                if (root._rubberActive) {
+                                    root._finishRubber()
+                                    root._rubberActive = false
+                                    root._suppressClick = true
+                                    root._cellLeftPressed = false
+                                    mouse.accepted = true
+                                }
+                            }
+                            onClicked: {
+                                if (root._suppressClick) {
+                                    root._suppressClick = false
+                                    return
+                                }
+                                root.toggle("selPending", model.id)
+                            }
+                        }
 
                         RowLayout {
                             anchors.fill: parent

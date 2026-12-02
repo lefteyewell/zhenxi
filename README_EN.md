@@ -5,10 +5,32 @@ EXIF / folders / arbitrary combinations), thumbnails and full-size viewing,
 batch export at common resolutions — **the app never deletes or modifies your original
 files**.
 
-## Latest release v0.7.10 (2026-12-01)
+## Latest release v0.7.11 (2026-12-02)
 
 > 📥 Download: [Releases page](https://github.com/lefteyewell/zhenxi/releases) ｜
 > 📋 All version changes: [CHANGELOG.md](CHANGELOG.md)
+
+**New**
+
+- **Rubber-band selection on the People page** - press and drag across person cards to lasso several at once; releasing automatically enters selection mode and the existing merge/move batch panel works as usual; single clicks still open a person
+- **Rubber-band selection + "Restore selected" on the Archive page** - drag to pick archived photos freely and restore them in one batch (new toolbar button shows the selected count); "Restore all" is kept
+- **Rubber-band selection in the Trash** - the missing and pending-delete lists support whole-row click toggling and drag lasso, picking freely across folders; coexists with the existing select-all and per-folder batch
+- **Reverse sorting everywhere** - every sort button (all photos, people, categories, events, albums, duplicates, trash, face cleanup) can now toggle ascending/descending
+- **Sort people and categories by blur index** - arrange people by average blurriness to batch-clean soft shots
+
+**Fixed**
+
+- **"Detect photo stacks" failed with "database locked"** - stack detection ran on the UI thread and collided with background analysis (faces/OCR); it now runs as a background task, mutually exclusive with other background jobs, on its own database connection (30 s lock timeout) - no more error and no UI freeze
+- **Info panel jumps ("same day / same folder / same camera") did nothing** - a function reference error inside the jump handler was silently swallowed, breaking all four jumps; fixed, and the codebase audited for similar scope errors (none found)
+- **"Merge →" button clipped in the duplicate-persons dialog** - the row overflowed, pushing the buttons under the scrollbar/border; name columns now shrink adaptively and button widths are protected
+- **"All photos" stayed highlighted when browsing a folder** - the sidebar highlight now moves to the folder being browsed
+
+**Improved**
+
+- **English translations in sync** - all new entries translated
+
+<details>
+<summary>Previous release v0.7.10 (2026-12-01) summary</summary>
 
 **New**
 
@@ -29,6 +51,7 @@ files**.
 - **Sidebar tooltips** - all 15 navigation items now explain what they do
 - **Offline gazetteer hardened** - Vietnamese names for Xisha/Nansha (Hoang Sa/Truong Sa) removed from the offline place-name data, so automatic names more reliably use official Chinese names
 - **English translations in sync** - all new entries translated
+</details>
 
 <details>
 <summary>Previous release v0.7.9a (2026-12-01) summary</summary>

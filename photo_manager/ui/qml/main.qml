@@ -1158,7 +1158,9 @@ ApplicationWindow {
                         objectName: "navAll"
                         label: I18n.tr("全部照片")
                         tooltip: I18n.tr("浏览库内全部照片，按拍摄时间倒序；可展开「按文件夹」目录树按文件夹浏览")
-                        active: navState.current === 0
+                        /* 0.7.11：正在按文件夹浏览（dir 模式）时「全部照片」不再高亮——
+                           选中态归属目录树里被点的那一项（FolderTree 自带选中态） */
+                        active: navState.current === 0 && gallery._mode !== "dir"
                         onClicked: {
                             // 只显示全部照片；不切换文件夹树（避免误触展开/收起）
                             // 0.7.9a：侧栏切换也是一次状态跳转，先入栈——筛选视图
@@ -1833,7 +1835,7 @@ ApplicationWindow {
                 Layout.bottomMargin: Theme.spacingSmall
                 Layout.rightMargin: Theme.spacingSmall
                 onOpenPhoto: (url, title, photoId) => photoViewer.showPhoto(url, title, photoId)
-                onToastRequested: (text, kind) => toastLayer.show(text, kind)
+                onToastRequested: (text, kind) => { toastLayer.show(text, kind) }
                 /* 0.6.23：旗标变更 → 网格角标即时显隐 */
                 onFlagChanged: (pid, f) => gallery.updateFlagFor(pid, f)
                 onTagPickerRequested: tagPicker.openPicker()
@@ -1849,7 +1851,11 @@ ApplicationWindow {
                 onJumpRequested: (kind, value) => {
                     if (!value || value.length === 0)
                         return
-                    navPush()
+                    /* 0.7.11 修复：navPush 声明在 mainContent 上，此处是兄弟
+                       作用域，裸 navPush() 抛 ReferenceError 静默中断——
+                       同日/同文件夹/同相机/同标签四个跳转全部点击无效
+                       （0.7.9a 引入，Win 与麒麟打包版均复现） */
+                    mainContent.navPush()
                     if (kind === "date")
                         gallery.loadDateDay(value)
                     else if (kind === "folder")

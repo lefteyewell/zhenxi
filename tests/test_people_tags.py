@@ -787,10 +787,14 @@ class TestStats(_TempDB):
 class TestTrash(_TempDB):
     def test_moved_out_list_and_reimport(self):
         self.assertEqual(self.bridge.movedOutList(), [])
-        dest = os.path.join(self.tmp.name, "c2_move_out")
-        os.makedirs(dest, exist_ok=True)
+        # 0.7.9b 起 moveOut 拒绝临时/隐藏目录（回收站/临时/隐藏目录拦截）——
+        # 移出目标改放用户主目录下的专用测试目录（非点开头、自清理）
         import shutil
 
+        base = os.path.join(os.path.expanduser("~"), "pm_moveout_test")
+        dest = os.path.join(base, "c2_move_out")
+        os.makedirs(dest, exist_ok=True)
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
         src = os.path.join(self.tmp.name, "p0.jpg")
         with open(src, "wb") as f:
             f.write(b"jpg")

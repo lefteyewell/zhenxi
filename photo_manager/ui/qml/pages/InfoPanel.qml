@@ -841,6 +841,7 @@ Rectangle {
                             { label: I18n.tr("同相机"), kind: "camera", val: root.currentCamera }
                         ]
                         delegate: Rectangle {
+                            objectName: "jumpChip" + index
                             visible: model.modelData.val.length > 0
                             width: jfLabel.implicitWidth + 16
                             height: 22

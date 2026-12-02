@@ -166,16 +166,22 @@ Item {
     property point _pressPos
     property bool _cellLeftPressed: false
 
-    /* 0.5.36：图库排序（桥接层持久化；列表端只存键，换视图后仍生效） */
+    /* 0.5.36：图库排序（桥接层持久化；列表端只存键，换视图后仍生效）。
+       0.7.11：数值/时间/字母序全部配对正反两个方向（评级低→高、大小小→大等） */
     property string sortKey: "time_desc"
     readonly property var _sortLabels: [
         {"key": "time_desc", "label": I18n.tr("拍摄时间 新→旧")},
         {"key": "time_asc",  "label": I18n.tr("拍摄时间 旧→新")},
         {"key": "name",      "label": I18n.tr("文件名 A→Z")},
-        {"key": "folder",    "label": I18n.tr("文件夹/路径")},
-        {"key": "camera",    "label": I18n.tr("相机型号")},
+        {"key": "name_desc", "label": I18n.tr("文件名 Z→A")},
+        {"key": "folder",    "label": I18n.tr("文件夹/路径 A→Z")},
+        {"key": "folder_desc", "label": I18n.tr("文件夹/路径 Z→A")},
+        {"key": "camera",    "label": I18n.tr("相机型号 A→Z")},
+        {"key": "camera_desc", "label": I18n.tr("相机型号 Z→A")},
         {"key": "rating",    "label": I18n.tr("评级 高→低")},
-        {"key": "size",      "label": I18n.tr("文件大小 大→小")}
+        {"key": "rating_asc", "label": I18n.tr("评级 低→高")},
+        {"key": "size",      "label": I18n.tr("文件大小 大→小")},
+        {"key": "size_asc",  "label": I18n.tr("文件大小 小→大")}
     ]
     function _sortLabel(key) {
         for (var i = 0; i < _sortLabels.length; ++i)

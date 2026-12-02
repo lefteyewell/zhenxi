@@ -36,7 +36,8 @@ Item {
 
     property var albums: []
 
-    /* 0.5.36：排序（0=创建顺序，后端默认序；1=名称；2=照片数多→少） */
+    /* 0.5.36：排序（0=创建顺序，后端默认序；1=名称；2=照片数多→少）。
+       0.7.11：3=创建顺序倒序；4=名称 Z→A；5=照片数少→多（正反向配对） */
     property int sortMode: 0
 
     function refresh() {
@@ -45,8 +46,16 @@ Item {
             rows = rows.slice().sort(function (a, b) {
                 return String(a.name || "").localeCompare(String(b.name || ""), "zh")
             })
+        else if (root.sortMode === 4)
+            rows = rows.slice().sort(function (a, b) {
+                return String(b.name || "").localeCompare(String(a.name || ""), "zh")
+            })
         else if (root.sortMode === 2)
             rows = rows.slice().sort(function (a, b) { return (b.photoCount || 0) - (a.photoCount || 0) })
+        else if (root.sortMode === 5)
+            rows = rows.slice().sort(function (a, b) { return (a.photoCount || 0) - (b.photoCount || 0) })
+        else if (root.sortMode === 3)
+            rows = rows.slice().reverse()   /* 创建顺序倒序（默认序的反向） */
         root.albums = rows
         countText.text = rows.length > 0 ? (rows.length + I18n.tr(" 个相册")) : ""
         emptyText.visible = (rows.length === 0)
@@ -87,12 +96,18 @@ Item {
                 Menu {
                     id: albumSortMenu
                     popupType: Popup.Item   /* 0.6.21：native Menu 在麒麟上点击项无效 */
-                    MenuItem { text: I18n.tr("按创建顺序"); checkable: true; checked: root.sortMode === 0
+                    MenuItem { text: I18n.tr("按创建顺序（早→晚）"); checkable: true; checked: root.sortMode === 0
                                onTriggered: { root.sortMode = 0; root.refresh() } }
+                    MenuItem { text: I18n.tr("按创建顺序（晚→早）"); checkable: true; checked: root.sortMode === 3
+                               onTriggered: { root.sortMode = 3; root.refresh() } }
                     MenuItem { text: I18n.tr("按名称（A→Z）"); checkable: true; checked: root.sortMode === 1
                                onTriggered: { root.sortMode = 1; root.refresh() } }
+                    MenuItem { text: I18n.tr("按名称（Z→A）"); checkable: true; checked: root.sortMode === 4
+                               onTriggered: { root.sortMode = 4; root.refresh() } }
                     MenuItem { text: I18n.tr("按照片数（多→少）"); checkable: true; checked: root.sortMode === 2
                                onTriggered: { root.sortMode = 2; root.refresh() } }
+                    MenuItem { text: I18n.tr("按照片数（少→多）"); checkable: true; checked: root.sortMode === 5
+                               onTriggered: { root.sortMode = 5; root.refresh() } }
                 }
                 onClicked: albumSortMenu.popup(this, 0, height + 2)
             }
