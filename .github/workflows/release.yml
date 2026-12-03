@@ -64,7 +64,9 @@ jobs:
           gh release download models-v1 --repo lefteyewell/zhenxi --dir models-tmp --clobber
           Move-Item models-tmp/vit-b-16.img.fp32.onnx models/clip/
           Move-Item models-tmp/vit-b-16.txt.fp32.onnx models/clip/
-          Move-Item models-tmp/geo.sqlite models/geo/
+          # 0.7.11a：geo.sqlite 已随仓库分发，checkout 后目标文件已存在；
+          # PowerShell 的 Move-Item 默认不覆盖，会报 "file already exists" 令 Win job 失败
+          Move-Item -Force models-tmp/geo.sqlite models/geo/
           foreach ($f in @('models/clip/vit-b-16.img.fp32.onnx', 'models/clip/vit-b-16.txt.fp32.onnx')) {
             if ((Get-Item $f).Length -lt 300MB) { throw "模型文件过小，下载失败: $f" }
           }
