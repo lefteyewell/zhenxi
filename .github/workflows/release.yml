@@ -106,6 +106,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body: |
+            真昔（Zhenxi）照片管理系统 —— 请按你的设备选择对应安装包：
+
+            | 安装包 | 适用操作系统 | 安装方法 |
+            |---|---|---|
+            | `PhotoManager-<版本>-win64.zip` | Windows 10 / 11 64 位（x86_64） | 解压即用，双击 `PhotoManager.exe` 启动 |
+            | `PhotoManager-<版本>-linux64.tar.gz` | Linux x86_64（Ubuntu 22.04 及以上较新发行版） | 解压后运行 `./PhotoManager` |
+            | `PhotoManager-<版本>-kylin-aarch64.tar.gz` | 银河麒麟 V10 aarch64（ARM64，glibc ≤ 2.31） | 解压后运行 `./PhotoManager`；同样适用于其他 glibc 2.31 的 ARM64 Linux |
+
+            三个包由同一次 CI 从同一份源码构建，功能一致；离线 AI 模型（CLIP 权重 + geo.sqlite 地名库）已包含在安装包内，无需另外下载。
           files: PhotoManager-*-win64.zip
 
   # ---------- Linux x86_64 ----------
@@ -177,6 +187,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body: |
+            真昔（Zhenxi）照片管理系统 —— 请按你的设备选择对应安装包：
+
+            | 安装包 | 适用操作系统 | 安装方法 |
+            |---|---|---|
+            | `PhotoManager-<版本>-win64.zip` | Windows 10 / 11 64 位（x86_64） | 解压即用，双击 `PhotoManager.exe` 启动 |
+            | `PhotoManager-<版本>-linux64.tar.gz` | Linux x86_64（Ubuntu 22.04 及以上较新发行版） | 解压后运行 `./PhotoManager` |
+            | `PhotoManager-<版本>-kylin-aarch64.tar.gz` | 银河麒麟 V10 aarch64（ARM64，glibc ≤ 2.31） | 解压后运行 `./PhotoManager`；同样适用于其他 glibc 2.31 的 ARM64 Linux |
+
+            三个包由同一次 CI 从同一份源码构建，功能一致；离线 AI 模型（CLIP 权重 + geo.sqlite 地名库）已包含在安装包内，无需另外下载。
           files: PhotoManager-*-linux64.tar.gz
 
   # ---------- 银河麒麟 V10 aarch64 ----------
@@ -296,4 +316,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body: |
+            真昔（Zhenxi）照片管理系统 —— 请按你的设备选择对应安装包：
+
+            | 安装包 | 适用操作系统 | 安装方法 |
+            |---|---|---|
+            | `PhotoManager-<版本>-win64.zip` | Windows 10 / 11 64 位（x86_64） | 解压即用，双击 `PhotoManager.exe` 启动 |
+            | `PhotoManager-<版本>-linux64.tar.gz` | Linux x86_64（Ubuntu 22.04 及以上较新发行版） | 解压后运行 `./PhotoManager` |
+            | `PhotoManager-<版本>-kylin-aarch64.tar.gz` | 银河麒麟 V10 aarch64（ARM64，glibc ≤ 2.31） | 解压后运行 `./PhotoManager`；同样适用于其他 glibc 2.31 的 ARM64 Linux |
+
+            三个包由同一次 CI 从同一份源码构建，功能一致；离线 AI 模型（CLIP 权重 + geo.sqlite 地名库）已包含在安装包内，无需另外下载。
           files: PhotoManager-*-kylin-aarch64.tar.gz
